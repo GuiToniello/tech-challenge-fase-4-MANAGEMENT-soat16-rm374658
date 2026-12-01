@@ -46,6 +46,7 @@ Grupo:
 ### 1.2 Links Úteis
 
 - Blueprint no Miro: http://miro.com/app/board/uXjVHVfHuvI=/?share_link_id=633470424823
+- SonarQube Cloud (qualidade e cobertura de testes, atualizado pelo `build-test` em cada PR e push na `main`): https://sonarcloud.io/project/overview?id=GuiToniello_tech-challenge-fase-4-MANAGEMENT-soat16-rm374658
 - Entregas anteriores. Os binários não foram trazidos para este repositório:
   - [relatório completo da Fase 2](https://github.com/GuiToniello/tech-challenge-fase-3-APP-soat16-rm374658/blob/main/docs/relat%C3%B3rio-completo.pdf), no repositório APP da fase 3;
   - [vídeo da Fase 2](https://youtu.be/BRWWTNrfGdY).

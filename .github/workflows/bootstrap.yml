@@ -20,6 +20,7 @@ jobs:
   # Primeiro, para falhar antes de criar recursos pagos
   build-test:
     uses: ./.github/workflows/_build-test.yml
+    secrets: inherit
 
   terraform-foundation:
     needs: build-test

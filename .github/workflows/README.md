@@ -11,7 +11,7 @@ A ordem entre as partes, que antes era manual entre repositórios, agora é feit
 
 ```
 .github/workflows/
-  _build-test.yml   (workflow_call)      - restore, build e testes da solution .slnx
+  _build-test.yml   (workflow_call)      - restore, build e testes (com cobertura) da solution .slnx e análise no SonarQube Cloud
   _build-push.yml   (workflow_call)      - docker compose build + push da imagem da Management API no ECR
   _terraform.yml    (workflow_call)      - validate/plan/apply/destroy de uma pasta do Terraform
   _k8s-apply.yml    (workflow_call)      - kustomize offline (validate) ou kubectl apply -k no EKS (apply)
@@ -33,6 +33,7 @@ A ordem entre as partes, que antes era manual entre repositórios, agora é feit
 - `actions/checkout@v7` e `actions/setup-dotnet@v6` (10.0.x).
 - `dotnet restore`, `dotnet build -c Release` e `dotnet test -c Release` em `server/TechChallenge.Oficina.API.slnx`.
 - Os testes usam banco em memória e mocks (SQS e DynamoDB). Não precisam de AWS, banco nem Docker, então rodam também em PR de fork.
+- **Cobertura e SonarQube Cloud:** o `dotnet test` sempre coleta a cobertura (coverlet, formato OpenCover) em `TestResults/`. Com o secret `SONAR_TOKEN`, o build e os testes rodam entre o `begin` e o `end` do SonarScanner for .NET, e a análise e a cobertura vão para o projeto [`GuiToniello_tech-challenge-fase-4-MANAGEMENT-soat16-rm374658`](https://sonarcloud.io/project/overview?id=GuiToniello_tech-challenge-fase-4-MANAGEMENT-soat16-rm374658) (organização `guitoniello`), sem os projetos de teste e as `Migrations`. Sem o secret (ou em PR de fork), os passos do Sonar são pulados. O job não espera o quality gate, e os passos do Sonar têm `continue-on-error`: uma falha no Sonar não reprova o `build-test`. A *Automatic Analysis* do projeto no SonarQube Cloud precisa estar desligada.
 
 ### `_build-push.yml`
 - Recebe o input `image-tag`. O Bootstrap e o Deploy passam sempre `latest`, a tag fixa dos manifests em `kubernetes/k8s/`.
@@ -172,6 +173,7 @@ Configure em **Settings → Secrets and variables → Actions**:
 | `RESEND_API_KEY` | Secret | `_k8s-apply.yml` |
 | `DD_API_KEY` / `DD_APP_KEY` | Secret | `_terraform.yml`: conferência e `TF_VAR_datadog_*` do addons |
 | `DD_ALERT_RECIPIENTS` | Secret (opcional) | Destinatários dos monitores (ex.: `@seu-email@dominio.com`). É secret porque o repositório é público e o plan imprime as mensagens |
+| `SONAR_TOKEN` | Secret (opcional) | `_build-test.yml`: análise no SonarQube Cloud (organização `guitoniello`). Vazio, o build e os testes rodam sem a análise |
 | `AWS_REGION` | Variable | Todos (`us-east-1`) |
 | `ECR_REGISTRY` | Variable | `_build-push.yml` (`903936907231.dkr.ecr.us-east-1.amazonaws.com`) |
 | `EKS_CLUSTER_NAME` | Variable | `_k8s-apply.yml` (`techchallenge-oficina-eks`) |
