@@ -200,6 +200,8 @@ Pontos importantes:
 
 A OS é aberta no OS Service, que guarda só os ids do cliente, do veículo e dos serviços. Quem confere se esses cadastros existem é a Management, ao receber o evento da OS. É uma saga coreografada: cada serviço faz a sua parte e avisa os outros por evento ([ADR-020](./adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md)). O usuário já tem o JWT da seção 3.
 
+Esta seção resume a saga. Os passos de cada saga, os eventos, a máquina de estados da OS, as compensações, as falhas e a rastreabilidade estão em [docs/saga/](./saga/visao-geral-saga.md), e o porquê da coreografia, em vez da orquestração, na [ADR-028](./adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md).
+
 Cada evento vai para as filas dos serviços que consomem algum evento de quem o publica. Para simplificar, os diagramas mostram só a fila de quem usa o evento: quem o recebe sem precisar dele o ignora.
 
 ### 4.1. Abertura e validação da OS
@@ -359,7 +361,7 @@ As decisões ficam registradas em dois tipos de documento:
 - **RFC (Request for Comments):** proposta escrita que apresenta um problema, compara as opções e recomenda uma. Serve para discutir antes de decidir.
 - **ADR (Architecture Decision Record):** registro de uma decisão tomada, com o contexto, as consequências e as alternativas rejeitadas. Explica "por que é assim".
 
-As RFCs e ADRs deste monorepo, inclusive a ADR-027, ficam em `docs/rfc/` e `docs/adr/`. A ADR-019 e a ADR-026, do OS Service, ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, do Billing, no repo BILLING, a ADR-023 e a ADR-025, do Execução e Produção, no repo EXECUTION, e a RFC-003, de autenticação, no repo LAMBDA. A numeração é compartilhada entre os cinco repositórios.
+As RFCs e ADRs deste monorepo, inclusive a ADR-027 e a ADR-028, ficam em `docs/rfc/` e `docs/adr/`. A ADR-019 e a ADR-026, do OS Service, ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, do Billing, no repo BILLING, a ADR-023 e a ADR-025, do Execução e Produção, no repo EXECUTION, e a RFC-003, de autenticação, no repo LAMBDA. A numeração é compartilhada entre os cinco repositórios.
 
 ### 5.1. RFCs
 
@@ -388,3 +390,4 @@ As RFCs e ADRs deste monorepo, inclusive a ADR-027, ficam em `docs/rfc/` e `docs
 | [ADR-025](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-025-Linha-do-Tempo-da-Producao-no-DynamoDB.md) | Linha do tempo da produção do Execução e Produção no Amazon DynamoDB (NoSQL), complementar e descartável, no mesmo padrão da ADR-024; o PostgreSQL continua sendo a fonte da verdade | EXECUTION |
 | [ADR-026](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md) | Histórico da saga do OS Service no Amazon DynamoDB (NoSQL): o resultado de cada evento consumido, complementar e descartável, no mesmo padrão da ADR-024 e da ADR-025; o PostgreSQL continua sendo a fonte da verdade | OS-SERVICE |
 | [ADR-027](./adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md) | Histórico de movimentações de estoque da Management no Amazon DynamoDB (NoSQL): o cadastro, o ajuste e o débito de cada insumo, complementar e descartável, no mesmo padrão da ADR-024, da ADR-025 e da ADR-026; o saldo no PostgreSQL continua sendo a fonte da verdade | Este monorepo |
+| [ADR-028](./adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md) | Saga coreografada em vez de orquestrada: sem um coordenador central, que seria gargalo e ponto único de falha. O fluxo completo está documentado em [docs/saga/](./saga/visao-geral-saga.md) | Este monorepo |

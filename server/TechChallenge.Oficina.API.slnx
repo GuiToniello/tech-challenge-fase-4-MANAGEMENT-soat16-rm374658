@@ -36,6 +36,7 @@
     <File Path="../docs/adr/ADR-018-Monorepo-e-API-Unica-Management.md" />
     <File Path="../docs/adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md" />
     <File Path="../docs/adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md" />
+    <File Path="../docs/adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md" />
     <File Path="../docs/adr/INDICE.md" />
     <File Path="../docs/rfc/RFC-004-Comunicacao-entre-Microsservicos.md" />
   </Folder>

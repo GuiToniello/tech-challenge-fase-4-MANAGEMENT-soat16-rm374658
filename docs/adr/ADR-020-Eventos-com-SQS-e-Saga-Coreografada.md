@@ -56,7 +56,7 @@ A Management API, o OS Service ([ADR-019](https://github.com/GuiToniello/tech-ch
 
    Os status vão como números do enum `StatusOrdemServico`, iguais nos quatro serviços: `Recebida` 1, `EmDiagnostico` 2, `AguardandoAprovacao` 3, `EmExecucao` 4, `Finalizada` 5, `Entregue` 6, `Encerrada` 7 (sem uso) e `Cancelada` 8.
 
-4. **Saga coreografada, com compensação** (diagramas na seção 4 da [arquitetura.md](../arquitetura.md#4-diagrama-de-sequência-abertura-de-ordem-de-serviço)):
+4. **Saga coreografada, com compensação** (diagramas na seção 4 da [arquitetura.md](../arquitetura.md#4-diagrama-de-sequência-abertura-de-ordem-de-serviço); a saga completa, com os passos, as compensações e as falhas, está em [docs/saga/](../saga/visao-geral-saga.md), e o porquê da coreografia, na [ADR-028](ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md)):
    - O OS Service grava a OS como `Recebida` e publica `OrdemServicoAberta`. A Management confere se o cliente existe, se o veículo existe e é desse cliente e se os serviços existem.
      - **Válida:** a Management grava uma referência mínima da OS (`OrdemServicoReferencia`, com os ids, os serviços e o status), usada para o e-mail e para o débito de estoque. Depois publica `OrdemServicoValidada`, com os serviços e os preços, o e-mail do cliente e se há estoque, para o Billing orçar e para o Execução e Produção conhecer a OS.
      - **Inválida:** a Management publica `OrdemServicoRejeitada` com o motivo, e o OS Service cancela a OS.
@@ -124,7 +124,7 @@ Com a entrada do Execução e Produção (ADR-023), que cuida da fila de produç
 
 **Alternativas Rejeitadas** (a comparação de transporte e de estilo está na [RFC-004](../rfc/RFC-004-Comunicacao-entre-Microsservicos.md)):
 - HTTP síncrono entre as APIs, SQS Standard, SNS + SQS, EventBridge, Kafka (Amazon MSK), RabbitMQ (Amazon MQ) e orquestração (AWS Step Functions ou um coordenador no OS Service):
-  - rejeitadas pelos motivos da RFC-004.
+  - rejeitadas pelos motivos da RFC-004. A escolha da coreografia para a saga inteira, com os quatro serviços, está detalhada na [ADR-028](ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md).
 - Tópico SNS FIFO na frente das filas para o *fan-out*, quando o Billing entrou:
   - rejeitado pelos motivos da seção Atualização: mais peças para criar e configurar, sem emulação no ElasticMQ, para só três serviços. Com o Execução e Produção, continua rejeitado: são quatro serviços, e cada um publica em no máximo três filas.
 - Manter a regra antiga (publicar nas filas de todos os outros serviços) com o Execução e Produção:

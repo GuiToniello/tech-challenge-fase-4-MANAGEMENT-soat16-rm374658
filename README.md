@@ -29,7 +29,7 @@ Grupo:
 ├── DB/                   Terraform do Amazon RDS PostgreSQL e da tabela DynamoDB da Management
 ├── SQS/                  Terraform das filas Amazon SQS FIFO, dos usuários IAM (com a política DynamoDB da Management) e das chaves no SSM
 ├── kubernetes/           Terraform da VPC, EKS, API Gateway, NLB e addons (Datadog), e os manifests Kubernetes
-├── docs/                 Arquitetura, observabilidade, ADRs e RFCs
+├── docs/                 Arquitetura, saga, observabilidade, ADRs e RFCs
 └── .github/workflows/    Pipelines (build, testes, imagem, Terraform e deploy no cluster)
 ```
 
@@ -40,7 +40,7 @@ Grupo:
 | [DB/](./DB/) | Amazon RDS PostgreSQL e a tabela DynamoDB do histórico de movimentações de estoque (state `techchallenge-oficina/fase-4/database.tfstate`) | [DB/README.md](./DB/README.md) |
 | [SQS/](./SQS/) | Filas FIFO entre a Management, o OS Service, o Billing e o Execução e Produção, com DLQ, usuários IAM (o da Management também com a política da tabela DynamoDB) e chaves no SSM Parameter Store (state `techchallenge-oficina/fase-4/sqs.tfstate`) | [SQS/README.md](./SQS/README.md) |
 | [kubernetes/](./kubernetes/) | `infra/foundation` (VPC, EKS, API Gateway, VPC Link e NLB, com as rotas das quatro APIs), `infra/addons` (Metrics Server, Datadog Agent e recursos do Datadog) e `k8s/` (manifests da Management API, via Kustomize) | [kubernetes/README.md](./kubernetes/README.md) |
-| [docs/](./docs/) | Visão geral, contrato de observabilidade, ADRs e RFCs | [docs/arquitetura.md](./docs/arquitetura.md) |
+| [docs/](./docs/) | Visão geral, documentação da saga da OS (`docs/saga/`), contrato de observabilidade, ADRs e RFCs | [docs/arquitetura.md](./docs/arquitetura.md) e [docs/saga/](./docs/saga/visao-geral-saga.md) |
 | [.github/workflows/](./.github/workflows/) | Bootstrap, Deploy, Destroy e K8s Apply | [.github/workflows/README.md](./.github/workflows/README.md) |
 
 ### 1.2 Links Úteis
@@ -56,6 +56,8 @@ A visão geral do sistema está em [docs/arquitetura.md](./docs/arquitetura.md).
 - o diagrama de componentes (nuvem, APIs, bancos, filas e monitoramento);
 - os diagramas de sequência da autenticação e da saga entre os serviços (abertura da OS, diagnóstico, orçamento, pagamento e execução);
 - o índice das RFCs e ADRs.
+
+A saga da ordem de serviço entre os quatro serviços (OS Service, Management, Billing e Execução e Produção) está documentada em detalhe em [docs/saga/](./docs/saga/visao-geral-saga.md): a [visão geral](./docs/saga/visao-geral-saga.md) lista as sagas e explica o padrão coreografado, e os outros arquivos da pasta trazem os passos, os eventos, os diagramas, as compensações e as falhas. O porquê da coreografia está na [ADR-028](./docs/adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md).
 
 O código da API segue a Clean Architecture (ADR-001), com 4 anéis. As dependências apontam sempre para dentro:
 
@@ -95,7 +97,7 @@ A mensageria segue o mesmo padrão do e-mail: os casos de uso publicam eventos p
 
 ### 2.1. Visão Geral
 
-As decisões arquiteturais estão documentadas como ADRs (Architecture Decision Records) em [docs/adr/](./docs/adr/). As RFCs (Request for Comments) são propostas que compararam opções antes de uma decisão e ficam em [docs/rfc/](./docs/rfc/). A numeração é compartilhada com os repositórios OS-SERVICE, que guarda a ADR-019 e a ADR-026, BILLING, que guarda a ADR-021, a ADR-022 e a ADR-024, EXECUTION, que guarda a ADR-023 e a ADR-025, e LAMBDA, que guarda a RFC-003. As demais, inclusive a ADR-027, ficam neste monorepo.
+As decisões arquiteturais estão documentadas como ADRs (Architecture Decision Records) em [docs/adr/](./docs/adr/). As RFCs (Request for Comments) são propostas que compararam opções antes de uma decisão e ficam em [docs/rfc/](./docs/rfc/). A numeração é compartilhada com os repositórios OS-SERVICE, que guarda a ADR-019 e a ADR-026, BILLING, que guarda a ADR-021, a ADR-022 e a ADR-024, EXECUTION, que guarda a ADR-023 e a ADR-025, e LAMBDA, que guarda a RFC-003. As demais, inclusive a ADR-027 e a ADR-028, ficam neste monorepo.
 
 | ADR | Resumo | Link |
 |-----|--------|------|
@@ -125,6 +127,7 @@ As decisões arquiteturais estão documentadas como ADRs (Architecture Decision 
 | ADR-025 — Linha do tempo da produção no Amazon DynamoDB (repo EXECUTION) | O Execução e Produção grava cada passo da produção de cada OS (diagnóstico, entrada na fila, início e fim da execução) numa tabela DynamoDB (NoSQL) própria, em *best-effort* e com expiração em 180 dias, no mesmo padrão do histórico de pagamentos do Billing. O PostgreSQL continua sendo a fonte da verdade. | [ver](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-025-Linha-do-Tempo-da-Producao-no-DynamoDB.md) |
 | ADR-026 — Histórico da saga no Amazon DynamoDB (repo OS-SERVICE) | O OS Service grava o que fez com cada evento da saga que consome (processado, com o status antes e depois, ou ignorado, com o motivo) numa tabela DynamoDB (NoSQL) própria, em *best-effort* e com expiração em 180 dias, no mesmo padrão do Billing e do Execução e Produção. O PostgreSQL continua sendo a fonte da verdade. | [ver](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md) |
 | ADR-027 — Histórico de movimentações de estoque no Amazon DynamoDB | A Management grava cada movimentação de estoque de um insumo (cadastro, ajuste do saldo e débito do pagamento aprovado, com o saldo antes e depois) numa tabela DynamoDB (NoSQL) própria, em *best-effort* e com expiração em 180 dias, no mesmo padrão dos outros três serviços. A política da tabela fica no `SQS/infra`, junto do usuário IAM da Management. O saldo no PostgreSQL continua sendo a fonte da verdade. | [ver](./docs/adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md) |
+| ADR-028 — Saga coreografada em vez de orquestrada | A saga da OS entre os quatro serviços é coreografada: cada serviço grava a sua parte, publica um evento e reage aos eventos dos outros, sem um orquestrador central, que seria gargalo e ponto único de falha. O fluxo completo está documentado em [docs/saga/](./docs/saga/visao-geral-saga.md). | [ver](./docs/adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md) |
 
 | RFC | Resumo | Link |
 |-----|--------|------|
@@ -240,7 +243,8 @@ Esse projeto foi construído usando os padrões descritos abaixo.
   - ADR: [ADR-002](./docs/adr/ADR-002-DDD-e-Entidades-Ricas.md)
   - Codigo: [Exceptions](./server/4%20-%20Enterprise%20Business%20Rules/TechChallenge.Oficina.Entities/Exceptions/)
 - Eventos e Saga coreografada (com compensação), entre a Management, o OS Service, o Billing e o Execução e Produção
-  - ADR: [ADR-020](./docs/adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md)
+  - ADR: [ADR-020](./docs/adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md) e [ADR-028](./docs/adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md)
+  - Documentação: [docs/saga/](./docs/saga/visao-geral-saga.md)
   - Codigo: [Messaging](./server/1%20-%20Frameworks%20%26%20Drivers/TechChallenge.Oficina.Messaging/), [EventosController](./server/2%20-%20Interface%20Adapters/TechChallenge.Oficina.Controllers/Features/Eventos/EventosController.cs) e [OrdemServicoReferenciaUseCases](./server/3%20-%20Application%20Business%20Rules/TechChallenge.Oficina.UseCases/Features/OrdensServico/UseCases/OrdemServicoReferenciaUseCases.cs)
 
 ### 3.5. Referências

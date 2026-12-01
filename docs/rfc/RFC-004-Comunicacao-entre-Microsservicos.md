@@ -2,7 +2,7 @@
 
 > Uma RFC (Request for Comments) é uma proposta escrita: apresenta um problema, compara as opções e recomenda uma, para que a decisão seja discutida antes de ser adotada. As RFCs e ADRs são numeradas em sequência única entre este monorepo e os repositórios [OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658), [BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658), [EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658) e [LAMBDA](https://github.com/GuiToniello/tech-challenge-fase-4-LAMBDA-soat16-rm374658). O índice está no [docs/arquitetura.md](../arquitetura.md#5-decisões-de-arquitetura-rfcs-e-adrs).
 
-- **Status**: Aceita (com as atualizações da seção 8, na entrada do Billing, e da seção 9, na entrada do Execução e Produção)
+- **Status**: Aceita (com as atualizações da seção 8, na entrada do Billing, da seção 9, na entrada do Execução e Produção, e da seção 10, que remete à ADR-028 a coreografia com os quatro serviços)
 - **Partes afetadas**: neste monorepo, `server/` (mensageria), `SQS/` (filas) e as pipelines; fora dele, os repos OS-SERVICE, BILLING e EXECUTION, que publicam e consomem os mesmos eventos
 - **Resultado**: Amazon SQS FIFO, com uma fila de entrada por serviço e uma saga coreografada. A decisão está registrada na [ADR-020](../adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md)
 
@@ -102,3 +102,7 @@ O preço é que quem publica precisa conhecer as filas de destino, e a publicaç
 Depois, a fila de produção da oficina (diagnóstico e execução) foi para o Execução e Produção, um quarto serviço com banco próprio ([ADR-023](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-023-Execucao-e-Producao-Fila-de-Execucao-e-Status-por-Eventos.md)). Ele entrou com o mesmo modelo desta RFC: uma fila FIFO de entrada (`techchallenge-oficina-execution.fifo`), com DLQ e usuário IAM próprios, e a mesma saga coreografada. Ele não muda o status da OS: avisa o OS Service pelos eventos `DiagnosticoIniciado` e `ExecucaoFinalizada`.
 
 O *fan-out* no publicador continuou, com uma regra mais estreita: cada serviço publica só nas filas dos serviços que consomem algum evento dele. Por isso, o Execução e Produção publica só na fila do OS Service, e o Billing não publica na fila dele. O SNS continuou de fora, pelos motivos da seção 8. Os detalhes estão na [ADR-020](../adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md).
+
+## 10. Atualização: coreografia com quatro serviços
+
+A comparação da seção 4.2 foi feita com dois serviços. Com os quatro, a escolha foi revista e mantida na [ADR-028](../adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md): a saga continua coreografada, sem um coordenador central, que seria gargalo e ponto único de falha. O contra da coreografia (o fluxo espalhado pelos serviços) é tratado pela documentação da saga em [docs/saga/](../saga/visao-geral-saga.md).

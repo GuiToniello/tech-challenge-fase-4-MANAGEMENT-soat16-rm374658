@@ -30,6 +30,7 @@ A visão geral da arquitetura (diagramas de componentes e de sequência) e o ín
 24. [ADR-025: Linha do Tempo da Produção no Amazon DynamoDB](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-025-Linha-do-Tempo-da-Producao-no-DynamoDB.md) (repo EXECUTION)
 25. [ADR-026: Histórico da Saga no Amazon DynamoDB](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md) (repo OS-SERVICE)
 26. [ADR-027: Histórico de Movimentações de Estoque no Amazon DynamoDB](ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md)
+27. [ADR-028: Saga Coreografada em vez de Orquestrada](ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md)
 
 Com a entrada do Billing (fase 4), foram atualizadas a ADR-004, a ADR-011, a ADR-012, a ADR-014, a ADR-015, a ADR-016, a ADR-017, a ADR-018 e a ADR-020, além da RFC-004: o orçamento saiu da Management, o débito de estoque passou para o pagamento aprovado, as filas passaram a ser três, com *fan-out* no publicador, e o HPA de cada API ficou de 1 a 3 pods.
 
@@ -37,9 +38,11 @@ Com a entrada do Execução e Produção (fase 4), foram atualizadas a ADR-004, 
 
 Com o histórico de movimentações de estoque no DynamoDB (ADR-027), foram atualizadas a ADR-012 e a ADR-017, além da RFC-002: o saldo do estoque continua no PostgreSQL, e o histórico é só um complemento.
 
+Com a ADR-028 (saga coreografada em vez de orquestrada), foram atualizadas a ADR-020 e a RFC-004, que passaram a apontar para ela e para a documentação da saga em [docs/saga/](../saga/visao-geral-saga.md).
+
 ### RFCs
 
-A numeração das ADRs e RFCs é compartilhada entre este monorepo e os repositórios OS-SERVICE, BILLING, EXECUTION e LAMBDA. As ADRs deste monorepo, inclusive a ADR-027, ficam nesta pasta, e as RFCs, em `docs/rfc/`; a ADR-019 e a ADR-026 ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, no repo BILLING, a ADR-023 e a ADR-025, no repo EXECUTION, e a RFC-003, no repo LAMBDA:
+A numeração das ADRs e RFCs é compartilhada entre este monorepo e os repositórios OS-SERVICE, BILLING, EXECUTION e LAMBDA. As ADRs deste monorepo, inclusive a ADR-027 e a ADR-028, ficam nesta pasta, e as RFCs, em `docs/rfc/`; a ADR-019 e a ADR-026 ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, no repo BILLING, a ADR-023 e a ADR-025, no repo EXECUTION, e a RFC-003, no repo LAMBDA:
 
 - [RFC-001: Escolha da nuvem](../rfc/RFC-001-Escolha-da-Nuvem.md)
 - [RFC-002: Escolha do banco de dados](../rfc/RFC-002-Escolha-do-Banco-de-Dados.md)
@@ -73,6 +76,7 @@ A numeração das ADRs e RFCs é compartilhada entre este monorepo e os reposit�
 ### Contexto de Comunicação entre Componentes
 - **ADR-015**: Comunicação síncrona (HTTP/REST) dos clientes com as APIs, com entrada única pelo API Gateway e sem chamadas HTTP entre as APIs
 - **ADR-020**: Entre os serviços, eventos em filas Amazon SQS FIFO, com *fan-out* no publicador para as filas de quem consome os eventos, e saga coreografada com compensação (opções comparadas na RFC-004)
+- **ADR-028**: A saga da OS é coreografada, e não orquestrada: sem um coordenador central, que seria gargalo e ponto único de falha. Cada serviço grava a sua parte, publica um evento e reage aos eventos dos outros; o fluxo completo está documentado em `docs/saga/`
 
 ### Contexto de Escalabilidade
 - **ADR-016**: HPA de cada API, de 1 a 2 pods conforme CPU e memória, com os nós do cluster fixos
