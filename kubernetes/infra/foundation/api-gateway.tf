@@ -112,8 +112,37 @@ resource "aws_apigatewayv2_route" "issue_token" {
   target    = "integrations/${aws_apigatewayv2_integration.issue_token.id}"
 }
 
+# Access log do gateway, a unica entrada publica: uma linha JSON por requisicao, no CloudWatch Logs
+# (nao vai para o Datadog). O NLB nao tem access log porque os listeners dele sao TCP (nlb.tf). Sem dados
+# pessoais alem do IP de origem: os paths so tem GUIDs, e o log nao leva headers, corpo nem o JWT (ADR-014).
+resource "aws_cloudwatch_log_group" "api_gateway" {
+  name              = "/aws/apigateway/${var.project_name}-api"
+  retention_in_days = 7
+}
+
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
   auto_deploy = true
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.api_gateway.arn
+    format = jsonencode({
+      requestId          = "$context.requestId"
+      ip                 = "$context.identity.sourceIp"
+      requestTime        = "$context.requestTime"
+      httpMethod         = "$context.httpMethod"
+      routeKey           = "$context.routeKey"
+      path               = "$context.path"
+      status             = "$context.status"
+      protocol           = "$context.protocol"
+      responseLength     = "$context.responseLength"
+      responseLatency    = "$context.responseLatency"
+      integrationStatus  = "$context.integration.status"
+      integrationLatency = "$context.integration.latency"
+      integrationError   = "$context.integrationErrorMessage"
+      authorizerError    = "$context.authorizer.error"
+      errorMessage       = "$context.error.message"
+    })
+  }
 }

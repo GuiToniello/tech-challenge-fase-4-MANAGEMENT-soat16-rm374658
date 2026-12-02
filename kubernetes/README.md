@@ -121,6 +121,9 @@ O `DB/infra` deste monorepo encontra a rede pelo cluster EKS e por nome ([data.t
      - `iam:AttachRolePolicy`, `iam:DetachRolePolicy`, `iam:ListAttachedRolePolicies`, `iam:ListRolePolicies`, `iam:ListInstanceProfilesForRole`.
      - `iam:GetUser` (para `cluster_admin`) e `iam:CreateServiceLinkedRole` (EKS, node group, ELB e API Gateway: `ops.apigateway.amazonaws.com`, criada no primeiro VPC Link).
    - API Gateway: `apigateway:*` em `/apis*`, `/vpclinks*` e `/tags*` (HTTP API, rotas, integrações, authorizer, stage e VPC Link).
+   - CloudWatch Logs, para o access log do API Gateway:
+     - o log group `/aws/apigateway/techchallenge-oficina-api`: `logs:CreateLogGroup`, `logs:DeleteLogGroup`, `logs:DescribeLogGroups`, `logs:PutRetentionPolicy`, `logs:TagResource` e `logs:ListTagsForResource`;
+     - as permissões que o API Gateway exige para ligar o access log: `logs:CreateLogDelivery`, `logs:GetLogDelivery`, `logs:UpdateLogDelivery`, `logs:DeleteLogDelivery`, `logs:ListLogDeliveries`, `logs:PutResourcePolicy` e `logs:DescribeResourcePolicies`.
    - Elastic Load Balancing: criar, alterar e apagar o NLB, os target groups e os listeners, com `elasticloadbalancing:AddTags` e `elasticloadbalancing:Describe*`.
    - Auto Scaling: `autoscaling:AttachLoadBalancerTargetGroups`, `autoscaling:DetachLoadBalancerTargetGroups` e `autoscaling:Describe*` (anexa o ASG do node group aos target groups).
    - `rds:DescribeDBInstances` (apply dos manifests). As permissões para criar o RDS e a tabela DynamoDB estão no [DB/README.md](../DB/README.md). O `DB/infra` também cria os parâmetros `/techchallenge-oficina/rds/*`, com as senhas dos bancos: `ssm:PutParameter`, `ssm:DeleteParameter`, `ssm:GetParameter`, `ssm:GetParameters`, `ssm:AddTagsToResource` e `ssm:ListTagsForResource` nesses parâmetros, mais `ssm:DescribeParameters`, que não aceita restrição por recurso.

@@ -100,7 +100,7 @@ public sealed class ServicosControllerIntegrationTests : IDisposable
     {
         var endpoints = _fixture.CriarServicosEndpoints();
         var created = Assert.IsType<CreatedAtRoute<ServicoViewModel>>(await endpoints.Post(ServicoSemItens(), CancellationToken.None));
-        var id = created.Value.Id;
+        var id = created.Value!.Id;
 
         var resultado = await endpoints.GetById(id, CancellationToken.None);
 
@@ -137,7 +137,7 @@ public sealed class ServicosControllerIntegrationTests : IDisposable
     {
         var endpoints = _fixture.CriarServicosEndpoints();
         var created = Assert.IsType<CreatedAtRoute<ServicoViewModel>>(await endpoints.Post(ServicoSemItens(), CancellationToken.None));
-        var id = created.Value.Id;
+        var id = created.Value!.Id;
         var command = new AtualizarServicoCommand
         {
             Id = id,
@@ -175,7 +175,7 @@ public sealed class ServicosControllerIntegrationTests : IDisposable
     {
         var endpoints = _fixture.CriarServicosEndpoints();
         var created = Assert.IsType<CreatedAtRoute<ServicoViewModel>>(await endpoints.Post(ServicoSemItens(), CancellationToken.None));
-        var id = created.Value.Id;
+        var id = created.Value!.Id;
 
         var resultado = await endpoints.Delete(id, CancellationToken.None);
 

@@ -188,11 +188,12 @@ Configure em **Settings → Secrets and variables → Actions**:
 
 Em relação à fase 3, saem o secret `K8S_REPO_TOKEN` e a variable `K8S_REPO`. O disparo entre repositórios deixou de existir. Não há secret nem variable para o SQS nem para o DynamoDB: as chaves dos usuários IAM ficam no SSM e são lidas pelo `_k8s-apply.yml` (a da Management serve às filas e à tabela do histórico de estoque), e o nome da tabela fica no ConfigMap. Também não há secret para os bancos dos serviços: as senhas e as connection strings ficam no SSM, em `/techchallenge-oficina/rds/<servico>/*`, criadas pelo `DB/infra` e lidas pelo `_k8s-apply.yml`.
 
-**Permissões IAM do usuário `terraform`**: as mesmas da fase 3, com quatro mudanças:
+**Permissões IAM do usuário `terraform`**: as mesmas da fase 3, com cinco mudanças:
 - O acesso ao state no S3 agora é em `arn:aws:s3:::terraform-state-soat16/techchallenge-oficina/fase-4/*`, com `s3:GetObject`, `s3:PutObject` e `s3:DeleteObject`, mais `s3:ListBucket` no bucket. Os detalhes estão em [kubernetes/README.md](../../kubernetes/README.md) e [DB/README.md](../../DB/README.md).
 - O `SQS/infra` cria filas SQS, usuários IAM com policy inline e access key, e parâmetros SecureString no SSM; o `_k8s-apply.yml` lê esses parâmetros (`ssm:GetParameter`). Detalhes em [SQS/README.md](../../SQS/README.md).
 - O `DB/infra` também cria e apaga a tabela DynamoDB do histórico de estoque, e o `SQS/infra`, a política inline `dynamodb-historico-estoque` do usuário da Management: precisa de permissões no DynamoDB e de `iam:PutUserPolicy` (com `iam:GetUserPolicy` e `iam:DeleteUserPolicy`); hoje o usuário é administrador.
 - O `DB/infra` também grava as senhas dos bancos dos serviços no SSM ([ADR-030](../../docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)): `ssm:PutParameter`, `ssm:DeleteParameter`, `ssm:GetParameter`, `ssm:GetParameters`, `ssm:AddTagsToResource` e `ssm:ListTagsForResource` em `/techchallenge-oficina/rds/*`, mais `ssm:DescribeParameters`, que não aceita restrição por recurso. O `_k8s-apply.yml` lê esses parâmetros (`ssm:GetParameter`), e os checks do Destroy listam as tabelas DynamoDB (`dynamodb:ListTables`). Como o usuário é administrador, nada muda hoje.
+- A foundation cria o log group do access log do API Gateway no CloudWatch Logs e liga o log no stage. As permissões `logs:*` estão no [kubernetes/README.md](../../kubernetes/README.md) (seção 3). Como o usuário é administrador, nada muda hoje.
 
 Para o push no ECR:
 - `ecr:GetAuthorizationToken`, em `*`.

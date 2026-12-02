@@ -9,8 +9,12 @@ SET client_min_messages = warning;
 -- 1. Usuario do servico, so com LOGIN. NOSUPERUSER, NOCREATEDB e NOCREATEROLE ja sao os padroes do
 --    CREATE ROLE, e no RDS o master (que nao e superusuario) nem pode citar SUPERUSER num ALTER ROLE.
 --    O CONNECTION LIMIT impede que um servico esgote as conexoes da instancia dos outros.
-SELECT format('CREATE ROLE %I LOGIN', :'usuario')
- WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'usuario') \gexec
+--    CREATE ROLE e CREATE DATABASE nao tem IF NOT EXISTS: o \gset guarda o resultado da consulta numa
+--    variavel do psql, e o \if so roda o CREATE quando o usuario (ou, no passo 3, o banco) ainda nao existe.
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'usuario') AS criar_usuario \gset
+\if :criar_usuario
+CREATE ROLE :"usuario" LOGIN;
+\endif
 ALTER ROLE :"usuario" WITH LOGIN CONNECTION LIMIT 20 PASSWORD :'senha';
 
 -- 2. O master vira membro do usuario: no RDS ele so cria banco com OWNER de um papel do qual e membro.
@@ -19,8 +23,10 @@ GRANT :"usuario" TO CURRENT_USER;
 
 -- 3. Banco do servico, com o usuario como dono. O ALTER cobre o banco oficina, que o RDS cria com o
 --    master como dono.
-SELECT format('CREATE DATABASE %I OWNER %I', :'banco', :'usuario')
- WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'banco') \gexec
+SELECT NOT EXISTS (SELECT FROM pg_database WHERE datname = :'banco') AS criar_banco \gset
+\if :criar_banco
+CREATE DATABASE :"banco" OWNER :"usuario";
+\endif
 ALTER DATABASE :"banco" OWNER TO :"usuario";
 
 -- 4. So o dono conecta: os outros usuarios recebem "permission denied for database".

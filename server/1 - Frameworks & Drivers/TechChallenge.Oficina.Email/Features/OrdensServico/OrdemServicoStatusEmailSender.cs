@@ -126,7 +126,7 @@ public sealed class OrdemServicoStatusEmailSender : IOrdemServicoStatusEmailSend
                 builder.Append("<p>Em caso de dúvidas, entre em contato conosco.</p>");
                 break;
 
-            case StatusOrdemServico.Recebida:
+            // Recebida e qualquer status sem texto proprio
             default:
                 builder.Append("<p>Sua ordem de serviço foi <strong>recebida</strong>.</p>");
                 builder.Append("<p>Aguardaremos o diagnóstico inicial.</p>");

@@ -40,7 +40,7 @@ namespace TechChallenge.Oficina.Adapters.Features.Clientes
             return TypedResults.NoContent();
         }
 
-        public object CriaErro(Exception ex)
+        private static object CriaErro(Exception ex)
         {
             if (ex is DomainException)
                 return TypedResults.BadRequest(new { Message = ex.Message });

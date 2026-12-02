@@ -1,3 +1,6 @@
+# Sem network_interfaces: os nodes recebem o IP publico da subnet publica (map_public_ip_on_launch, vpc.tf).
+# Nao ha NAT Gateway (RFC-001), e e por esse IP que os nodes chegam ao ECR, ao SQS, ao DynamoDB e ao Datadog.
+# A entrada continua fechada pelo SG dos nodes: so o proprio SG, o do cluster e os NodePorts para a VPC.
 resource "aws_launch_template" "nodes" {
   name_prefix = "${var.project_name}-nodes-"
 

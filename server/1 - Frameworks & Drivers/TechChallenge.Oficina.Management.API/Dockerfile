@@ -15,7 +15,8 @@ COPY ["2 - Interface Adapters/TechChallenge.Oficina.Controllers/TechChallenge.Of
 COPY ["3 - Application Business Rules/TechChallenge.Oficina.UseCases/TechChallenge.Oficina.UseCases.csproj", "3 - Application Business Rules/TechChallenge.Oficina.UseCases/"]
 COPY ["4 - Enterprise Business Rules/TechChallenge.Oficina.Entities/TechChallenge.Oficina.Entities.csproj", "4 - Enterprise Business Rules/TechChallenge.Oficina.Entities/"]
 
-RUN dotnet restore "1 - Frameworks & Drivers/TechChallenge.Oficina.Management.API/TechChallenge.Oficina.Management.API.csproj"
+RUN dotnet restore \
+	"1 - Frameworks & Drivers/TechChallenge.Oficina.Management.API/TechChallenge.Oficina.Management.API.csproj"
 
 # Depois do restore, copia apenas os projetos necessários para compilar a solução.
 # Isso evita trazer arquivos extras do contexto de build para a imagem.

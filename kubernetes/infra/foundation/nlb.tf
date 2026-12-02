@@ -1,3 +1,5 @@
+# Sem access_logs: os listeners sao TCP, e o NLB so grava access log de listener TLS. Cada requisicao
+# fica no access log do API Gateway (api-gateway.tf), por onde passa todo o trafego que chega aqui.
 resource "aws_lb" "apis" {
   name                             = "${var.project_name}-nlb"
   internal                         = true

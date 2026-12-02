@@ -39,7 +39,7 @@ namespace TechChallenge.Oficina.Adapters.Features.Veiculos
             return TypedResults.NoContent();
         }
 
-        public object CriaErro(Exception ex)
+        private static object CriaErro(Exception ex)
         {
             if (ex is DomainException)
                 return TypedResults.BadRequest(new Dictionary<string, string?> { ["message"] = ex.Message });

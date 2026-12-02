@@ -91,7 +91,7 @@ public sealed class ClientEndpointsIntegrationTests : IDisposable
         var created = Assert.IsType<CreatedAtRoute<ClienteViewModel>>(await endpoints.Post(
             new CriarClienteCommand { NomeCompleto = "Ana Lima", Identificacao = "529.982.247-25" },
             CancellationToken.None));
-        var id = created.Value.Id;
+        var id = created.Value!.Id;
 
         var resultado = await endpoints.GetById(id, CancellationToken.None);
 
@@ -143,7 +143,7 @@ public sealed class ClientEndpointsIntegrationTests : IDisposable
         var created = Assert.IsType<CreatedAtRoute<ClienteViewModel>>(await endpoints.Post(
             new CriarClienteCommand { NomeCompleto = "Fernanda Rocha", Identificacao = "529.982.247-25" },
             CancellationToken.None));
-        var id = created.Value.Id;
+        var id = created.Value!.Id;
         var command = new AtualizarClienteCommand
         {
             Id = id,
@@ -182,7 +182,7 @@ public sealed class ClientEndpointsIntegrationTests : IDisposable
         var created = Assert.IsType<CreatedAtRoute<ClienteViewModel>>(await endpoints.Post(
             new CriarClienteCommand { NomeCompleto = "Lucas Martins", Identificacao = "529.982.247-25" },
             CancellationToken.None));
-        var id = created.Value.Id;
+        var id = created.Value!.Id;
 
         var resultado = await endpoints.Delete(id, CancellationToken.None);
 
