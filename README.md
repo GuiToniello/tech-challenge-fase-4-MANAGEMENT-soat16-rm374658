@@ -98,7 +98,7 @@ A mensageria segue o mesmo padrão do e-mail: os casos de uso publicam eventos p
 
 ### 2.1. Visão Geral
 
-As decisões arquiteturais estão documentadas como ADRs (Architecture Decision Records) em [docs/adr/](./docs/adr/). As RFCs (Request for Comments) são propostas que compararam opções antes de uma decisão e ficam em [docs/rfc/](./docs/rfc/). A numeração é compartilhada com os repositórios OS-SERVICE, que guarda a ADR-019 e a ADR-026, BILLING, que guarda a ADR-021, a ADR-022 e a ADR-024, EXECUTION, que guarda a ADR-023 e a ADR-025, e LAMBDA, que guarda a RFC-003. As demais, inclusive a ADR-027 e a ADR-028, ficam neste monorepo.
+As decisões arquiteturais estão documentadas como ADRs (Architecture Decision Records) em [docs/adr/](./docs/adr/). As RFCs (Request for Comments) são propostas que compararam opções antes de uma decisão e ficam em [docs/rfc/](./docs/rfc/). A numeração é compartilhada com os repositórios OS-SERVICE, que guarda a ADR-019 e a ADR-026, BILLING, que guarda a ADR-021, a ADR-022 e a ADR-024, EXECUTION, que guarda a ADR-023 e a ADR-025, e LAMBDA, que guarda a RFC-003. As demais, inclusive a ADR-027, a ADR-028 e a ADR-029, ficam neste monorepo.
 
 | ADR | Resumo | Link |
 |-----|--------|------|
@@ -129,6 +129,7 @@ As decisões arquiteturais estão documentadas como ADRs (Architecture Decision 
 | ADR-026 — Histórico da saga no Amazon DynamoDB (repo OS-SERVICE) | O OS Service grava o que fez com cada evento da saga que consome (processado, com o status antes e depois, ou ignorado, com o motivo) numa tabela DynamoDB (NoSQL) própria, em *best-effort* e com expiração em 180 dias, no mesmo padrão do Billing e do Execução e Produção. O PostgreSQL continua sendo a fonte da verdade. | [ver](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md) |
 | ADR-027 — Histórico de movimentações de estoque no Amazon DynamoDB | A Management grava cada movimentação de estoque de um insumo (cadastro, ajuste do saldo e débito do pagamento aprovado, com o saldo antes e depois) numa tabela DynamoDB (NoSQL) própria, em *best-effort* e com expiração em 180 dias, no mesmo padrão dos outros três serviços. A política da tabela fica no `SQS/infra`, junto do usuário IAM da Management. O saldo no PostgreSQL continua sendo a fonte da verdade. | [ver](./docs/adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md) |
 | ADR-028 — Saga coreografada em vez de orquestrada | A saga da OS entre os quatro serviços é coreografada: cada serviço grava a sua parte, publica um evento e reage aos eventos dos outros, sem um orquestrador central, que seria gargalo e ponto único de falha. O fluxo completo está documentado em [docs/saga/](./docs/saga/visao-geral-saga.md). | [ver](./docs/adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md) |
+| ADR-029 — Testes BDD com Reqnroll | Um fluxo de cada um dos quatro serviços é descrito em Gherkin, em português, e executado pelo Reqnroll no projeto de testes de integração, com o mesmo fixture (DI real, banco em memória e mocks nas fronteiras). Os cenários rodam no `dotnet test` e no CI, sem mudar a pipeline. | [ver](./docs/adr/ADR-029-Testes-BDD-com-Reqnroll.md) |
 
 | RFC | Resumo | Link |
 |-----|--------|------|
@@ -381,6 +382,8 @@ Para executar todos os testes da solução, use:
 `dotnet test ./server/TechChallenge.Oficina.API.slnx`
 
 Se quiser executar apenas um projeto de teste específico, use o `.csproj` correspondente em `server/Tests/`.
+
+**BDD.** O projeto `TechChallenge.Oficina.Integration.Tests` também tem os cenários BDD da validação da OS aberta (Reqnroll, Gherkin em português), em `Bdd/Features/ValidacaoOrdemServico.feature`. Eles rodam junto com os outros testes, no `dotnet test` e no CI. Para rodar só eles: `dotnet test ./server/Tests/TechChallenge.Oficina.Integration.Tests --filter "Category=bdd"`. O porquê está na [ADR-029](./docs/adr/ADR-029-Testes-BDD-com-Reqnroll.md).
 
 ### 4.7. Problemas comuns (troubleshooting)
 

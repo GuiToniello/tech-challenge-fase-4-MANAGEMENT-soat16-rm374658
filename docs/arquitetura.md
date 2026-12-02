@@ -361,7 +361,7 @@ As decisões ficam registradas em dois tipos de documento:
 - **RFC (Request for Comments):** proposta escrita que apresenta um problema, compara as opções e recomenda uma. Serve para discutir antes de decidir.
 - **ADR (Architecture Decision Record):** registro de uma decisão tomada, com o contexto, as consequências e as alternativas rejeitadas. Explica "por que é assim".
 
-As RFCs e ADRs deste monorepo, inclusive a ADR-027 e a ADR-028, ficam em `docs/rfc/` e `docs/adr/`. A ADR-019 e a ADR-026, do OS Service, ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, do Billing, no repo BILLING, a ADR-023 e a ADR-025, do Execução e Produção, no repo EXECUTION, e a RFC-003, de autenticação, no repo LAMBDA. A numeração é compartilhada entre os cinco repositórios.
+As RFCs e ADRs deste monorepo, inclusive a ADR-027, a ADR-028 e a ADR-029, ficam em `docs/rfc/` e `docs/adr/`. A ADR-019 e a ADR-026, do OS Service, ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, do Billing, no repo BILLING, a ADR-023 e a ADR-025, do Execução e Produção, no repo EXECUTION, e a RFC-003, de autenticação, no repo LAMBDA. A numeração é compartilhada entre os cinco repositórios.
 
 ### 5.1. RFCs
 
@@ -391,3 +391,4 @@ As RFCs e ADRs deste monorepo, inclusive a ADR-027 e a ADR-028, ficam em `docs/r
 | [ADR-026](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md) | Histórico da saga do OS Service no Amazon DynamoDB (NoSQL): o resultado de cada evento consumido, complementar e descartável, no mesmo padrão da ADR-024 e da ADR-025; o PostgreSQL continua sendo a fonte da verdade | OS-SERVICE |
 | [ADR-027](./adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md) | Histórico de movimentações de estoque da Management no Amazon DynamoDB (NoSQL): o cadastro, o ajuste e o débito de cada insumo, complementar e descartável, no mesmo padrão da ADR-024, da ADR-025 e da ADR-026; o saldo no PostgreSQL continua sendo a fonte da verdade | Este monorepo |
 | [ADR-028](./adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md) | Saga coreografada em vez de orquestrada: sem um coordenador central, que seria gargalo e ponto único de falha. O fluxo completo está documentado em [docs/saga/](./saga/visao-geral-saga.md) | Este monorepo |
+| [ADR-029](./adr/ADR-029-Testes-BDD-com-Reqnroll.md) | Testes BDD com Reqnroll: um fluxo de cada um dos quatro serviços em Gherkin (pt-BR), executado no projeto de testes de integração e no CI, sem mudar a pipeline | Este monorepo |

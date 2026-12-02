@@ -31,6 +31,7 @@ A visão geral da arquitetura (diagramas de componentes e de sequência) e o ín
 25. [ADR-026: Histórico da Saga no Amazon DynamoDB](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md) (repo OS-SERVICE)
 26. [ADR-027: Histórico de Movimentações de Estoque no Amazon DynamoDB](ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md)
 27. [ADR-028: Saga Coreografada em vez de Orquestrada](ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md)
+28. [ADR-029: Testes BDD com Reqnroll](ADR-029-Testes-BDD-com-Reqnroll.md)
 
 Com a entrada do Billing (fase 4), foram atualizadas a ADR-004, a ADR-011, a ADR-012, a ADR-014, a ADR-015, a ADR-016, a ADR-017, a ADR-018 e a ADR-020, além da RFC-004: o orçamento saiu da Management, o débito de estoque passou para o pagamento aprovado, as filas passaram a ser três, com *fan-out* no publicador, e o HPA de cada API ficou de 1 a 3 pods.
 
@@ -42,7 +43,7 @@ Com a ADR-028 (saga coreografada em vez de orquestrada), foram atualizadas a ADR
 
 ### RFCs
 
-A numeração das ADRs e RFCs é compartilhada entre este monorepo e os repositórios OS-SERVICE, BILLING, EXECUTION e LAMBDA. As ADRs deste monorepo, inclusive a ADR-027 e a ADR-028, ficam nesta pasta, e as RFCs, em `docs/rfc/`; a ADR-019 e a ADR-026 ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, no repo BILLING, a ADR-023 e a ADR-025, no repo EXECUTION, e a RFC-003, no repo LAMBDA:
+A numeração das ADRs e RFCs é compartilhada entre este monorepo e os repositórios OS-SERVICE, BILLING, EXECUTION e LAMBDA. As ADRs deste monorepo, inclusive a ADR-027, a ADR-028 e a ADR-029, ficam nesta pasta, e as RFCs, em `docs/rfc/`; a ADR-019 e a ADR-026 ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, no repo BILLING, a ADR-023 e a ADR-025, no repo EXECUTION, e a RFC-003, no repo LAMBDA:
 
 - [RFC-001: Escolha da nuvem](../rfc/RFC-001-Escolha-da-Nuvem.md)
 - [RFC-002: Escolha do banco de dados](../rfc/RFC-002-Escolha-do-Banco-de-Dados.md)
@@ -105,3 +106,6 @@ A numeração das ADRs e RFCs é compartilhada entre este monorepo e os reposit�
 
 ### Contexto de Observabilidade
 - **ADR-014**: Logs JSON no stdout (Serilog) com eventos de negócio, APM injetado no cluster e métricas, monitores e dashboard no Datadog, para as quatro APIs
+
+### Contexto de Qualidade e Testes
+- **ADR-029**: Testes BDD com Reqnroll: um fluxo de cada um dos quatro serviços descrito em Gherkin, em português, e executado no projeto de testes de integração que já existia; os cenários rodam no `dotnet test` e no CI, sem mudar a pipeline
