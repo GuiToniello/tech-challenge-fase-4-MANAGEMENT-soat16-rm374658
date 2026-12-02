@@ -573,6 +573,7 @@ Nessa seção, você encontra observações gerais.
   - ela cobre os cadastros (clientes, veículos, insumos e serviços). O último request da pasta Insumos ("14 - Movimentacoes do Insumo (200)") consulta o histórico de movimentações de estoque do insumo: o `Cadastro` (saldo inicial 10) e o `Ajuste` de 10 para 15. Como o insumo foi excluído no request 12, ele também mostra que o histórico continua depois da exclusão (seção 2.4). As ordens de serviço e a saga entre os serviços (com o orçamento e o pagamento no Billing e o diagnóstico e a execução no Execução e Produção) estão na collection do [repo OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658), que chama as quatro APIs;
   - importe a collection no Postman
   - Em `variables`, altere para apontar a URL para onde está rodando o projeto.
+  - Preencha também `auth0_username` e `auth0_password` (o usuário de teste do Auth0) como *current value*: elas ficam vazias de propósito, para a senha não ser versionada.
   - Na AWS:
     - importe também o environment `e2e/AWS.postman_environment.json` e selecione-o;
     - preencha só `gatewayUrl`, com a URL do API Gateway (output `api_gateway_endpoint` de `kubernetes/infra/foundation`);
