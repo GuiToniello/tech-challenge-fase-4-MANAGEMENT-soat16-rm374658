@@ -10,9 +10,13 @@ resource "aws_db_subnet_group" "this" {
   }
 }
 
+# Instancia unica dos quatro servicos (ADR-030): um banco e um usuario por servico
+# (bancos-dos-servicos.tf e Job DB/init). O usuario master (rds_username) fica so com o Job e com a
+# Lambda do repo LAMBDA. A versao e a mesma do docker-compose local (postgres:17-alpine).
 resource "aws_db_instance" "this" {
   identifier              = "${var.project_name}-postgres"
   engine                  = "postgres"
+  engine_version          = "17"
   instance_class          = var.rds_instance_class
   allocated_storage       = var.rds_allocated_storage
   storage_type            = "gp3"

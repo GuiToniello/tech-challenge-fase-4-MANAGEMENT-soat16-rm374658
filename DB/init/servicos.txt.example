@@ -1,0 +1,4 @@
+oficina management <senha-do-ssm>
+oficina_os os_service <senha-do-ssm>
+oficina_billing billing <senha-do-ssm>
+oficina_execution execution <senha-do-ssm>

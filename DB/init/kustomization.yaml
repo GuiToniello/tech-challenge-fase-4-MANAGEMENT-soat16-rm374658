@@ -1,0 +1,25 @@
+# Job que cria os bancos e os usuários dos quatro serviços na instância RDS única (ADR-030).
+# O _k8s-apply.yml gera, a partir do SSM e do RDS, o .env (conexão do usuário master) e o
+# servicos.txt (uma linha "banco usuario senha" por serviço). Os dois ficam fora do git; a
+# validação offline usa os templates .env.example e servicos.txt.example.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: oficina
+
+resources:
+  - job.yml
+
+configMapGenerator:
+  - name: oficina-db-init-sql
+    files:
+      - criar-banco.sql
+
+secretGenerator:
+  - name: oficina-db-init
+    envs:
+      - .env
+    files:
+      - servicos.txt
+
+generatorOptions:
+  disableNameSuffixHash: true

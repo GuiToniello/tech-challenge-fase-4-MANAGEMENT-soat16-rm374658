@@ -1,9 +1,10 @@
 name: K8s Apply
-# Reaplica os manifests (kubernetes/k8s/) no EKS e, por padrão, reinicia a API.
+# Roda o Job dos bancos (DB/init: confere o banco e o usuário de cada serviço), reaplica os manifests
+# (kubernetes/k8s/) no EKS e, por padrão, reinicia a API.
 # Requer o ambiente de pé (Bootstrap) e a imagem no ECR. Útil depois de trocar RESEND_API_KEY
 # (para trocar RDS_PASSWORD, rode o Bootstrap: a senha nova também precisa ser aplicada no RDS).
 # Só atualiza a Management API: os repos OS-SERVICE, BILLING e EXECUTION têm o próprio K8s Apply (rode-os, por
-# exemplo, depois que as chaves do SQS forem recriadas aqui).
+# exemplo, depois que as chaves do SQS ou as senhas dos bancos forem recriadas aqui).
 
 on:
   workflow_dispatch:

@@ -74,6 +74,7 @@ Os quatro usuários também recebem uma segunda policy inline, para a própria t
   - Billing: Secret `billing-api-secrets`, namespace `billing` (repo BILLING).
   - Execução e Produção: Secret `execution-api-secrets`, namespace `execution` (repo EXECUTION).
 - Não há passo manual nem secret do GitHub para o SQS. O Destroy apaga as filas, os usuários e as chaves, e o Bootstrap seguinte cria tudo de novo, com chaves novas.
+- As senhas dos bancos dos serviços seguem o mesmo modelo: ficam em `/techchallenge-oficina/rds/<servico>/...`, criadas pelo `DB/infra` ([ADR-030](../docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)).
 
 Outputs do Terraform (sem segredos): `queue_urls`, `queue_arns`, `dlq_urls`, `iam_user_names` e `ssm_parameter_names`.
 

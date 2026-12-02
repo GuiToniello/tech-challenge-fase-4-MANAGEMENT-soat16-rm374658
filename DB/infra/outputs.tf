@@ -18,6 +18,17 @@ output "rds_security_group_id" {
   value = aws_security_group.rds.id
 }
 
+# Sem segredos: as senhas e as connection strings ficam so no SSM (e no state)
+output "bancos_dos_servicos" {
+  value = {
+    for k, b in local.bancos : k => {
+      banco             = b.banco
+      usuario           = b.usuario
+      connection_string = aws_ssm_parameter.banco_connection_string[k].name
+    }
+  }
+}
+
 output "dynamodb_historico_estoque_nome" {
   value = aws_dynamodb_table.historico_estoque.name
 }

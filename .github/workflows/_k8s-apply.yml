@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       command:
-        description: "validate (kustomize build offline, sem AWS) ou apply (kubectl apply -k kubernetes/k8s no EKS)"
+        description: "validate (kustomize build offline, sem AWS) ou apply (Job DB/init dos bancos e kubectl apply -k kubernetes/k8s no EKS)"
         required: true
         type: string
       restart-pods:
@@ -39,25 +39,27 @@ jobs:
 
       - uses: azure/setup-kubectl@v5
 
-      # Validação offline: o secretGenerator exige kubernetes/k8s/.env, então usa o template com placeholders
+      # Validação offline: os secretGenerators exigem os arquivos gerados no apply (kubernetes/k8s/.env e, no Job dos
+      # bancos, DB/init/.env e DB/init/servicos.txt), então usa os templates com placeholders
       - name: Kustomize build (offline)
         if: inputs.command == 'validate'
         run: |
           cp kubernetes/k8s/.env.example kubernetes/k8s/.env
           kubectl kustomize kubernetes/k8s > /dev/null
+          cp DB/init/.env.example DB/init/.env
+          cp DB/init/servicos.txt.example DB/init/servicos.txt
+          kubectl kustomize DB/init > /dev/null
 
       - name: Conferir secrets e variables
         if: inputs.command == 'apply'
         env:
           EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
           RDS_INSTANCE_IDENTIFIER: ${{ vars.RDS_INSTANCE_IDENTIFIER }}
-          RDS_DATABASE: ${{ vars.RDS_DATABASE }}
-          RDS_USERNAME: ${{ vars.RDS_USERNAME }}
           RDS_PASSWORD: ${{ secrets.RDS_PASSWORD }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
           missing=0
-          for name in EKS_CLUSTER_NAME RDS_INSTANCE_IDENTIFIER RDS_DATABASE RDS_USERNAME RDS_PASSWORD RESEND_API_KEY; do
+          for name in EKS_CLUSTER_NAME RDS_INSTANCE_IDENTIFIER RDS_PASSWORD RESEND_API_KEY; do
             if [ -z "${!name}" ]; then
               echo "::error::$name não configurado (Settings → Secrets and variables → Actions)."
               missing=1
@@ -76,33 +78,42 @@ jobs:
         if: inputs.command == 'apply'
         run: aws eks update-kubeconfig --name ${{ vars.EKS_CLUSTER_NAME }} --region ${{ vars.AWS_REGION }}
 
-      # O RDS (DB/infra) é descoberto pelo identifier fixo
-      - name: Descobrir endpoint do RDS
+      # O RDS (DB/infra) é descoberto pelo identifier fixo. O usuário master (usado só pelo Job dos bancos e pela
+      # Lambda do repo LAMBDA) vem da própria instância
+      - name: Descobrir endpoint e usuário master do RDS
         if: inputs.command == 'apply'
         id: rds
         env:
           RDS_INSTANCE_IDENTIFIER: ${{ vars.RDS_INSTANCE_IDENTIFIER }}
         run: |
-          endpoint=$(aws rds describe-db-instances --db-instance-identifier "$RDS_INSTANCE_IDENTIFIER" --query 'DBInstances[0].Endpoint.Address' --output text 2>/dev/null || true)
+          read -r endpoint master <<< "$(aws rds describe-db-instances --db-instance-identifier "$RDS_INSTANCE_IDENTIFIER" --query 'DBInstances[0].[Endpoint.Address,MasterUsername]' --output text 2>/dev/null || true)"
           if [ -z "$endpoint" ] || [ "$endpoint" = "None" ]; then
             echo "::error::O RDS $RDS_INSTANCE_IDENTIFIER não existe ou ainda não tem endpoint. Rode o Bootstrap (cria o RDS em DB/infra) e aguarde a instância ficar disponível."
             exit 1
           fi
           echo "endpoint=$endpoint" >> "$GITHUB_OUTPUT"
+          echo "master=$master" >> "$GITHUB_OUTPUT"
 
-      # Valores passados por env (não interpolados no script), para caracteres como $ e ` na senha não serem interpretados
+      # Banco e usuário da Management na instância única (ADR-030): a connection string vem do SSM (DB/infra), como a
+      # dos outros serviços, e é mascarada antes de ir para o .env. Valores passados por env e escritos com printf,
+      # para caracteres como $ e ` não serem interpretados
       - name: Gerar kubernetes/k8s/.env (secretGenerator do Kustomize)
         if: inputs.command == 'apply'
-        shell: pwsh
         env:
-          RDS_ENDPOINT: ${{ steps.rds.outputs.endpoint }}
-          RDS_DATABASE: ${{ vars.RDS_DATABASE }}
-          RDS_USERNAME: ${{ vars.RDS_USERNAME }}
-          RDS_PASSWORD: ${{ secrets.RDS_PASSWORD }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
-          "DatabaseSettings__ConnectionString=Host=$env:RDS_ENDPOINT;Port=5432;Database=$env:RDS_DATABASE;Username=$env:RDS_USERNAME;Password=$env:RDS_PASSWORD" | Set-Content kubernetes/k8s/.env
-          "ResendSettings__ApiKey=$env:RESEND_API_KEY" | Add-Content kubernetes/k8s/.env
+          param="/techchallenge-oficina/rds/management/connection-string"
+          cs=$(aws ssm get-parameter --name "$param" --with-decryption --query Parameter.Value --output text 2>/dev/null || true)
+          if [ -z "$cs" ] || [ "$cs" = "None" ]; then
+            echo "::error::Parâmetro $param não encontrado no SSM. Rode o Bootstrap (terraform-db) antes."
+            exit 1
+          fi
+          senha=${cs##*Password=}
+          senha=${senha%%;*}
+          echo "::add-mask::$senha"
+          echo "::add-mask::$cs"
+          printf 'DatabaseSettings__ConnectionString=%s\n' "$cs" > kubernetes/k8s/.env
+          printf 'ResendSettings__ApiKey=%s\n' "$RESEND_API_KEY" >> kubernetes/k8s/.env
 
       # Chave de acesso do usuário IAM da Management: criada pelo SQS/infra (Bootstrap ou Deploy) e guardada no
       # SSM Parameter Store. A mesma chave serve às filas SQS e à tabela DynamoDB do histórico de movimentações de
@@ -121,6 +132,48 @@ jobs:
             echo "::add-mask::$value"
             echo "${pair%%=*}=$value" >> kubernetes/k8s/.env
           done
+
+      # Um banco e um usuário por serviço na instância única (ADR-030). O RDS é privado, então o Job DB/init roda o
+      # psql dentro do cluster, com o usuário master. O script é idempotente e roda em todo apply, antes dos manifests
+      # (as APIs só sobem com o banco e o usuário prontos). As senhas vêm do SSM (DB/infra) e são mascaradas; o Secret
+      # do Job é apagado no passo seguinte, mesmo se este falhar
+      - name: Criar os bancos e os usuários dos serviços (Job no cluster)
+        if: inputs.command == 'apply'
+        env:
+          RDS_ENDPOINT: ${{ steps.rds.outputs.endpoint }}
+          RDS_MASTER_USERNAME: ${{ steps.rds.outputs.master }}
+          RDS_PASSWORD: ${{ secrets.RDS_PASSWORD }}
+        run: |
+          : > DB/init/servicos.txt
+          for svc in management os-service billing execution; do
+            linha=""
+            for campo in database username password; do
+              param="/techchallenge-oficina/rds/$svc/$campo"
+              value=$(aws ssm get-parameter --name "$param" --with-decryption --query Parameter.Value --output text 2>/dev/null || true)
+              if [ -z "$value" ] || [ "$value" = "None" ]; then
+                echo "::error::Parâmetro $param não encontrado no SSM. Rode o Bootstrap (terraform-db) antes."
+                exit 1
+              fi
+              if [ "$campo" = "password" ]; then echo "::add-mask::$value"; fi
+              linha="$linha $value"
+            done
+            echo "${linha# }" >> DB/init/servicos.txt
+          done
+          printf 'PGHOST=%s\nPGUSER=%s\nPGPASSWORD=%s\n' "$RDS_ENDPOINT" "$RDS_MASTER_USERNAME" "$RDS_PASSWORD" > DB/init/.env
+          kubectl apply -f kubernetes/k8s/base/namespace.yml
+          kubectl delete job oficina-db-init -n oficina --ignore-not-found
+          kubectl apply -k DB/init
+          if ! kubectl wait job/oficina-db-init -n oficina --for=condition=complete --timeout=180s; then
+            kubectl describe job/oficina-db-init -n oficina | tail -15 || true
+            kubectl logs job/oficina-db-init -n oficina || true
+            echo "::error::O Job oficina-db-init não terminou (veja o log acima). Confira se a instância RDS está disponível e se o cluster tem espaço para mais um pod."
+            exit 1
+          fi
+          kubectl logs job/oficina-db-init -n oficina
+
+      - name: Apagar o Job e o Secret dos bancos
+        if: always() && inputs.command == 'apply'
+        run: kubectl delete job/oficina-db-init secret/oficina-db-init configmap/oficina-db-init-sql -n oficina --ignore-not-found
 
       - name: Apply manifests
         if: inputs.command == 'apply'

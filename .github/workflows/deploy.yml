@@ -1,7 +1,7 @@
 name: Deploy
 # PR: valida tudo. Push na main: aplica só o que mudou neste repo, na ordem.
-# Os repos OS-SERVICE, BILLING e EXECUTION usam o cluster, o API Gateway e as filas SQS daqui: se um push recriar o
-# ambiente, rode depois os Bootstraps deles e o Deploy do repo LAMBDA
+# Os repos OS-SERVICE, BILLING e EXECUTION usam o cluster, o API Gateway, as filas SQS e a instância RDS daqui (um
+# banco por serviço, ADR-030): se um push recriar o ambiente (ou o RDS), rode depois os Bootstraps deles e o Deploy do repo LAMBDA
 # (ordem: este → OS-SERVICE → EXECUTION, com o BILLING a qualquer momento depois deste → LAMBDA).
 
 on:
@@ -141,6 +141,7 @@ jobs:
               - '.github/workflows/_terraform.yml'
             k8s:
               - 'kubernetes/k8s/**'
+              - 'DB/init/**'
               - '.github/workflows/_k8s-apply.yml'
 
   apply-foundation:
@@ -161,8 +162,9 @@ jobs:
       command: apply
     secrets: inherit
 
-  # O RDS usa a VPC, as subnets e o SG dos nodes criados pela foundation. A tabela DynamoDB do histórico de
-  # estoque também fica no DB/infra; a política dela fica no SQS/infra, com o usuário IAM da Management
+  # O RDS usa a VPC, as subnets e o SG dos nodes criados pela foundation. É a instância única dos quatro serviços:
+  # as senhas e os parâmetros SSM do banco de cada um também saem daqui (ADR-030). A tabela DynamoDB do histórico
+  # de estoque também fica no DB/infra; a política dela fica no SQS/infra, com o usuário IAM da Management
   apply-db:
     needs: [changes, apply-addons]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.db == 'true' }}
@@ -191,7 +193,8 @@ jobs:
     secrets: inherit
 
   # Sempre com restart: a imagem usa a tag fixa latest, e ConfigMaps/Secret não têm hash no nome.
-  # Roda também quando a infra, o RDS ou o SQS mudam (cluster recriado, endpoint novo do RDS ou chave nova do SQS no Secret)
+  # Roda também quando a infra, o RDS ou o SQS mudam (cluster recriado, endpoint novo do RDS ou chave nova do SQS no Secret).
+  # Antes dos manifests, o Job DB/init cria (ou confere) os bancos e os usuários dos quatro serviços
   apply-k8s:
     needs: [changes, build-push, apply-sqs]
     if: ${{ !failure() && !cancelled() && (needs.changes.outputs.k8s == 'true' || needs.changes.outputs.app == 'true' || needs.changes.outputs.db == 'true' || needs.changes.outputs.infra == 'true' || needs.changes.outputs.sqs == 'true') }}

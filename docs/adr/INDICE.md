@@ -32,6 +32,7 @@ A visão geral da arquitetura (diagramas de componentes e de sequência) e o ín
 26. [ADR-027: Histórico de Movimentações de Estoque no Amazon DynamoDB](ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md)
 27. [ADR-028: Saga Coreografada em vez de Orquestrada](ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md)
 28. [ADR-029: Testes BDD com Reqnroll](ADR-029-Testes-BDD-com-Reqnroll.md)
+29. [ADR-030: Instância RDS Única com Banco por Serviço](ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)
 
 Com a entrada do Billing (fase 4), foram atualizadas a ADR-004, a ADR-011, a ADR-012, a ADR-014, a ADR-015, a ADR-016, a ADR-017, a ADR-018 e a ADR-020, além da RFC-004: o orçamento saiu da Management, o débito de estoque passou para o pagamento aprovado, as filas passaram a ser três, com *fan-out* no publicador, e o HPA de cada API ficou de 1 a 3 pods.
 
@@ -41,9 +42,11 @@ Com o histórico de movimentações de estoque no DynamoDB (ADR-027), foram atua
 
 Com a ADR-028 (saga coreografada em vez de orquestrada), foram atualizadas a ADR-020 e a RFC-004, que passaram a apontar para ela e para a documentação da saga em [docs/saga/](../saga/visao-geral-saga.md).
 
+Com a ADR-030 (instância RDS única com banco por serviço), foram atualizadas a ADR-009, a ADR-015 e a ADR-017, além da RFC-001 e da RFC-002; nos repos OS-SERVICE, BILLING e EXECUTION, ela atualiza o "banco próprio" da ADR-019, da ADR-021 e da ADR-023. O free plan da AWS recusou a terceira instância RDS: cada serviço continua com o próprio banco e o próprio usuário, agora na instância única criada pelo `DB/` deste monorepo.
+
 ### RFCs
 
-A numeração das ADRs e RFCs é compartilhada entre este monorepo e os repositórios OS-SERVICE, BILLING, EXECUTION e LAMBDA. As ADRs deste monorepo, inclusive a ADR-027, a ADR-028 e a ADR-029, ficam nesta pasta, e as RFCs, em `docs/rfc/`; a ADR-019 e a ADR-026 ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, no repo BILLING, a ADR-023 e a ADR-025, no repo EXECUTION, e a RFC-003, no repo LAMBDA:
+A numeração das ADRs e RFCs é compartilhada entre este monorepo e os repositórios OS-SERVICE, BILLING, EXECUTION e LAMBDA. As ADRs deste monorepo, inclusive a ADR-027, a ADR-028, a ADR-029 e a ADR-030, ficam nesta pasta, e as RFCs, em `docs/rfc/`; a ADR-019 e a ADR-026 ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, no repo BILLING, a ADR-023 e a ADR-025, no repo EXECUTION, e a RFC-003, no repo LAMBDA:
 
 - [RFC-001: Escolha da nuvem](../rfc/RFC-001-Escolha-da-Nuvem.md)
 - [RFC-002: Escolha do banco de dados](../rfc/RFC-002-Escolha-do-Banco-de-Dados.md)
@@ -68,11 +71,12 @@ A numeração das ADRs e RFCs é compartilhada entre este monorepo e os reposit�
 - **ADR-007**: EF Core + PostgreSQL com migrations versionadas
 - **ADR-009**: Migrações automáticas no startup
 - **ADR-017**: PostgreSQL no Amazon RDS, com justificativa formal, diagrama ER e relacionamentos do banco da Management (sem as tabelas de OS e de orçamento desde a fase 4)
-- **ADR-019**, **ADR-021** e **ADR-023**: Um banco por serviço: o OS Service, o Billing e o Execução e Produção têm o próprio RDS (repos OS-SERVICE, BILLING e EXECUTION)
+- **ADR-019**, **ADR-021** e **ADR-023**: Um banco por serviço: o OS Service, o Billing e o Execução e Produção têm o próprio banco, desde a ADR-030 na instância RDS única deste monorepo (repos OS-SERVICE, BILLING e EXECUTION)
 - **ADR-024**: Histórico dos eventos de pagamento do Billing no Amazon DynamoDB (NoSQL), complementar e descartável; o PostgreSQL continua sendo a fonte da verdade (repo BILLING)
 - **ADR-025**: Linha do tempo da produção do Execução e Produção no Amazon DynamoDB (NoSQL), no mesmo padrão da ADR-024, com tabela e permissão próprias; o PostgreSQL continua sendo a fonte da verdade (repo EXECUTION)
 - **ADR-026**: Histórico da saga do OS Service (o resultado de cada evento consumido) no Amazon DynamoDB (NoSQL), no mesmo padrão da ADR-024 e da ADR-025, com tabela e permissão próprias; o PostgreSQL continua sendo a fonte da verdade (repo OS-SERVICE)
 - **ADR-027**: Histórico de movimentações de estoque da Management (cadastro, ajuste e débito de cada insumo) no Amazon DynamoDB (NoSQL), no mesmo padrão da ADR-024, da ADR-025 e da ADR-026, com tabela própria e a permissão no usuário IAM da Management, criada pelo `SQS/infra`; o saldo no PostgreSQL continua sendo a fonte da verdade
+- **ADR-030**: Uma instância RDS PostgreSQL (`db.t3.micro`) para os quatro serviços, porque o free plan da AWS recusou a terceira: um banco e um usuário Postgres dono por serviço, com a senha no SSM e o acesso ao banco de outro serviço negado pelo próprio Postgres. Os bancos e os usuários são criados por um Job no cluster (`DB/init`)
 
 ### Contexto de Comunicação entre Componentes
 - **ADR-015**: Comunicação síncrona (HTTP/REST) dos clientes com as APIs, com entrada única pelo API Gateway e sem chamadas HTTP entre as APIs

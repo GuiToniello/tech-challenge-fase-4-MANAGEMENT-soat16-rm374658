@@ -6,7 +6,7 @@
 Os clientes falam com as APIs de forma **síncrona**: quem chama espera a resposta na hora. As chamadas usam HTTPS, no estilo REST e com JSON, sempre pela mesma porta de entrada, o Amazon API Gateway. Até a fase 3, havia uma só API e nenhuma fila. Na fase 4, o ciclo de vida da OS foi para um segundo serviço, o OS Service, o orçamento e o pagamento, para um terceiro, o Billing, a fila de produção (diagnóstico e execução), para um quarto, o Execução e Produção, e a comunicação **entre os serviços** passou a ser por eventos no Amazon SQS ([ADR-020](ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md)). Para os clientes, nada muda. O desenho geral está no [diagrama de componentes](../arquitetura.md#2-diagrama-de-componentes).
 
 **Contexto**:
-O sistema tem quatro APIs .NET no Amazon EKS (a Management API e, desde a fase 4, o OS Service, o Billing e o Execução e Produção, dos repos OS-SERVICE, BILLING e EXECUTION), as Lambdas de autenticação (repo LAMBDA), um banco PostgreSQL no Amazon RDS para cada API e quatro serviços externos: Auth0, Resend, Mercado Pago e Datadog. Era preciso definir:
+O sistema tem quatro APIs .NET no Amazon EKS (a Management API e, desde a fase 4, o OS Service, o Billing e o Execução e Produção, dos repos OS-SERVICE, BILLING e EXECUTION), as Lambdas de autenticação (repo LAMBDA), um banco PostgreSQL para cada API, na mesma instância Amazon RDS ([ADR-030](ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)), e quatro serviços externos: Auth0, Resend, Mercado Pago e Datadog. Era preciso definir:
 - como os clientes chegam às APIs;
 - como as partes internas trocam dados entre si;
 - como o sistema fala com os serviços externos.
@@ -48,7 +48,7 @@ Fatores de decisão:
 - ✅ Uma só porta de entrada concentra o HTTPS, o roteamento e a autenticação, para as quatro APIs.
 - ✅ Sem chamadas HTTP entre os serviços: a Management API e a Lambda `buscar-cliente` usam o mesmo banco, e o OS Service, o Billing e o Execução e Produção trocam com os outros serviços só eventos.
 - ⚠ **Dependência em tempo real:** se o banco ou um serviço externo estiver fora do ar, a requisição falha na hora. Exemplo: no Billing, o envio do orçamento por e-mail responde 500 se o Resend falhar (ADR-011), e aprovar o orçamento depende do Mercado Pago (ADR-022). Entre os serviços, a fila absorve a indisponibilidade (ADR-020).
-- ⚠ **Acoplamento pelo banco:** a Management API aplica as migrations ao subir (ADR-009), e uma mudança na tabela de clientes também afeta a Lambda `buscar-cliente`. O banco também é um ponto único de falha para a Management API e para a emissão do token.
+- ⚠ **Acoplamento pelo banco:** a Management API aplica as migrations ao subir (ADR-009), e uma mudança na tabela de clientes também afeta a Lambda `buscar-cliente`. O banco também é um ponto único de falha para a Management API e para a emissão do token, e a instância RDS, para as quatro APIs (ADR-030).
 - ⚠ **Latência somada:** cada requisição passa pelo Lambda authorizer, sem cache (a decisão depende da rota), e pela rede interna até o pod.
 - ⚠ **Operações sem transação única:** algumas operações gravam em etapas separadas. A abertura completa da OS (`/completa`), que gravava cliente, veículo, peças, serviços e OS em etapas, foi removida na fase 4 (ADR-019). Continua assim a publicação do evento depois de gravar (ADR-020); o débito de estoque passou a gravar numa única transação (ADR-012).
 

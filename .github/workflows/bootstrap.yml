@@ -1,11 +1,12 @@
 name: Bootstrap
 # Sobe o ambiente inteiro, na ordem: testes → VPC/EKS/API Gateway → addons → RDS e tabela DynamoDB do histórico de
-# estoque (DB/infra) → imagem no ECR → manifests.
+# estoque (DB/infra) → imagem no ECR → Job dos bancos dos quatro serviços (DB/init) e manifests.
 # As filas SQS (com usuários IAM e chaves no SSM dos 4 serviços, inclusive o Execução e Produção, e a política
 # DynamoDB do usuário da Management) sobem em paralelo, logo depois dos testes, e antes dos manifests.
 # Use na primeira criação, para recriar depois do Destroy ou para reaplicar a HEAD da main.
 # Depois dele, rode os Bootstraps dos repos OS-SERVICE, BILLING e EXECUTION (usam a VPC, o EKS, as rotas /os, /billing
-# e /execution do API Gateway e as filas SQS criados aqui): o OS-SERVICE antes do EXECUTION, porque o OS Service
+# e /execution do API Gateway, as filas SQS e o banco de cada um na instância RDS criados aqui, ADR-030): o
+# OS-SERVICE antes do EXECUTION, porque o OS Service
 # precisa consumir os eventos novos antes de o Execução e Produção publicá-los; o BILLING a qualquer momento depois
 # deste. Por fim, o Deploy do repo LAMBDA (as Lambdas usam a VPC e o RDS criados aqui).
 # Ordem entre os repos: este → OS-SERVICE → EXECUTION (BILLING a qualquer momento depois deste) → LAMBDA.
@@ -48,7 +49,8 @@ jobs:
       command: apply
     secrets: inherit
 
-  # RDS e tabela DynamoDB do histórico de movimentações de estoque (a política da tabela vai no terraform-sqs)
+  # RDS (instância única, com as senhas e os parâmetros SSM dos bancos dos quatro serviços, ADR-030) e tabela
+  # DynamoDB do histórico de movimentações de estoque (a política da tabela vai no terraform-sqs)
   terraform-db:
     needs: terraform-addons
     uses: ./.github/workflows/_terraform.yml

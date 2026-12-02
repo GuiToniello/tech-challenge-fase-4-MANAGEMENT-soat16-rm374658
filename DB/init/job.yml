@@ -1,0 +1,77 @@
+# Cria (ou confere) o banco e o usuário de cada serviço na instância RDS única (ADR-030), com o
+# usuário master. Roda a cada K8s Apply da MANAGEMENT, antes dos manifests, e é apagado logo depois.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: oficina-db-init
+  labels:
+    app.kubernetes.io/name: oficina-db-init
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 150
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oficina-db-init
+        # Sem a injeção do tracer .NET do Datadog (SSI no namespace oficina): o pod só roda o psql
+        admission.datadoghq.com/enabled: "false"
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: psql
+          # Imagem oficial do Docker Hub, pelo ECR Public (sem o limite de pulls anônimos do Docker Hub)
+          image: public.ecr.aws/docker/library/postgres:17-alpine
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              while read -r banco usuario senha || [ -n "$banco" ]; do
+                [ -n "$banco" ] || continue
+                echo "Banco $banco, usuario $usuario"
+                psql -X -q -v ON_ERROR_STOP=1 -v banco="$banco" -v usuario="$usuario" -v senha="$senha" -f /sql/criar-banco.sql
+              done < /segredos/servicos.txt
+              echo "Bancos e usuarios conferidos"
+          env:
+            - name: PGHOST
+              valueFrom:
+                secretKeyRef:
+                  name: oficina-db-init
+                  key: PGHOST
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: oficina-db-init
+                  key: PGUSER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: oficina-db-init
+                  key: PGPASSWORD
+            - name: PGDATABASE
+              value: postgres
+            - name: PGCONNECT_TIMEOUT
+              value: "10"
+          volumeMounts:
+            - name: sql
+              mountPath: /sql
+              readOnly: true
+            - name: segredos
+              mountPath: /segredos
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+      volumes:
+        - name: sql
+          configMap:
+            name: oficina-db-init-sql
+        - name: segredos
+          secret:
+            secretName: oficina-db-init
+            items:
+              - key: servicos.txt
+                path: servicos.txt

@@ -1,20 +1,20 @@
 # ADR-017: PostgreSQL no Amazon RDS e Modelo de Dados
 
-**Status**: Aceita (atualizada na fase 4: o banco da Management não tem mais as tabelas de OS, porque o OS Service tem o próprio RDS, ver [ADR-019](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-019-OS-Service-Microsservico-com-Banco-Proprio.md); depois, as tabelas do orçamento foram para o RDS do Billing, ver [ADR-021](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-021-Billing-Service-Orcamento-e-Pagamentos-com-Banco-Proprio.md))
+**Status**: Aceita (atualizada na fase 4: o banco da Management não tem mais as tabelas de OS, porque o OS Service tem o próprio banco, ver [ADR-019](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-019-OS-Service-Microsservico-com-Banco-Proprio.md); depois, as tabelas do orçamento foram para o banco do Billing, ver [ADR-021](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-021-Billing-Service-Orcamento-e-Pagamentos-com-Banco-Proprio.md); atualizada pela [ADR-030](ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md): uma instância só, com um banco e um usuário por serviço)
 
 **Resumo**:
-O banco do sistema é o PostgreSQL, gerenciado pelo Amazon RDS. Esta ADR registra a justificativa formal da escolha e documenta o modelo de dados da Management: o diagrama ER (entidade-relacionamento) e a explicação de cada relacionamento, na seção [Modelo de dados](#modelo-de-dados). As opções comparadas estão na [RFC-002](../rfc/RFC-002-Escolha-do-Banco-de-Dados.md). Desde a fase 4, o OS Service, o Billing e o Execução e Produção usam a mesma escolha, cada um num RDS próprio, com os bancos `oficina_os` (ADR-019), `oficina_billing` (ADR-021) e `oficina_execution` (ADR-023).
+O banco do sistema é o PostgreSQL, gerenciado pelo Amazon RDS. Esta ADR registra a justificativa formal da escolha e documenta o modelo de dados da Management: o diagrama ER (entidade-relacionamento) e a explicação de cada relacionamento, na seção [Modelo de dados](#modelo-de-dados). As opções comparadas estão na [RFC-002](../rfc/RFC-002-Escolha-do-Banco-de-Dados.md). Desde a fase 4, o OS Service, o Billing e o Execução e Produção usam a mesma escolha, cada um com o próprio banco, `oficina_os` (ADR-019), `oficina_billing` (ADR-021) e `oficina_execution` (ADR-023), na mesma instância RDS da Management e com um usuário por serviço ([ADR-030](ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)).
 
 > As ADRs são numeradas em sequência única entre este monorepo e os repositórios [OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658), [BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658), [EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658) e [LAMBDA](https://github.com/GuiToniello/tech-challenge-fase-4-LAMBDA-soat16-rm374658). O índice de todas as decisões está no [docs/arquitetura.md](../arquitetura.md#5-decisões-de-arquitetura-rfcs-e-adrs).
 
 **Contexto**:
 - A Management guarda clientes, veículos, serviços, peças (insumos) e uma referência de cada ordem de serviço (OS). Até a fase 3, as OS, o histórico de status e os indicadores também ficavam aqui; na fase 4, eles foram para o banco do OS Service (ADR-019), e os orçamentos, para o banco do Billing (ADR-021).
 - A Management API lê e grava no banco ([ADR-015](ADR-015-Comunicacao-Sincrona-via-API-Gateway.md)), e a Lambda buscar-cliente (repo LAMBDA) consulta a tabela `clientes`. O OS Service, o Billing e o Execução e Produção não acessam este banco: eles trocam eventos com a Management ([ADR-020](ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md)).
-- A pasta [DB/](../../DB/README.md) cria só a instância e o banco vazio `oficina`. As tabelas são criadas pelas migrations do Entity Framework Core (`server/`), quando a Management API sobe (ADR-007 e ADR-009).
+- A pasta [DB/](../../DB/README.md) cria só a instância e os bancos vazios: o `oficina`, da Management, e, desde a ADR-030, os dos outros três serviços, cada um com o próprio usuário. As tabelas da Management são criadas pelas migrations do Entity Framework Core (`server/`), quando a Management API sobe (ADR-007 e ADR-009).
 - As opções avaliadas (Aurora, MySQL, SQL Server, DynamoDB, MongoDB e PostgreSQL dentro do EKS) estão na RFC-002.
 
 **Decisão**:
-Usar um banco relacional **PostgreSQL no Amazon RDS**, com a configuração da [seção 1 do DB/README.md](../../DB/README.md#1-o-que-é-provisionado) e o modelo de dados descrito na seção [Modelo de dados](#modelo-de-dados). Na fase 4, vale a regra de um banco por serviço: o OS Service, o Billing e o Execução e Produção têm o próprio RDS, criado no repositório de cada um.
+Usar um banco relacional **PostgreSQL no Amazon RDS**, com a configuração da [seção 1 do DB/README.md](../../DB/README.md#1-o-que-é-provisionado) e o modelo de dados descrito na seção [Modelo de dados](#modelo-de-dados). Na fase 4, vale a regra de um banco por serviço: o OS Service, o Billing e o Execução e Produção têm o próprio banco e o próprio usuário, na mesma instância RDS, criada pelo `DB/` deste monorepo ([ADR-030](ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)).
 
 **Justificativa formal**:
 
@@ -26,18 +26,18 @@ Usar um banco relacional **PostgreSQL no Amazon RDS**, com a configuração da [
 | Consultas | SQL com filtros, junções e índices | Cadastros, a referência da OS e, no OS Service, as listas de OS por status e por cliente e o cálculo dos indicadores |
 | Tipos de dados | Tipos nativos para os dados do modelo | `uuid` (identificadores), `uuid[]` (lista de serviços da OS), `interval` (tempos médios, no OS Service), `timestamp with time zone` (datas) e `numeric(18,2)` (valores) |
 | Ecossistema .NET | Provider Npgsql maduro no Entity Framework Core | ADR-007 e ADR-009; a Lambda buscar-cliente também usa o Npgsql |
-| Mesmo banco local e na nuvem | O mesmo motor nos dois ambientes | `postgres:17-alpine` no `docker-compose.yml` da raiz e RDS for PostgreSQL na AWS |
+| Mesmo banco local e na nuvem | O mesmo motor nos dois ambientes, na mesma versão | `postgres:17-alpine` no `docker-compose.yml` da raiz e RDS for PostgreSQL 17 na AWS (`engine_version` fixada no [rds.tf](../../DB/infra/rds.tf)) |
 | Operação gerenciada | A AWS cuida da instalação, das atualizações e do disco criptografado | `aws_db_instance` com `storage_encrypted = true` ([rds.tf](../../DB/infra/rds.tf)) |
 | Segurança de rede | Sem acesso pela internet; só os nós do EKS e a Lambda buscar-cliente conectam | `publicly_accessible = false`, sub-redes privadas e o SG `techchallenge-oficina-rds-sg` |
-| Custo | Código aberto, sem licença; uma instância pequena basta | `db.t3.micro` com 20 GiB `gp3` |
+| Isolamento entre os serviços | Um banco e um usuário por serviço: cada usuário é dono só do próprio banco, e o Postgres recusa a conexão de outro usuário | Usuários só com `LOGIN` e `REVOKE ALL ON DATABASE ... FROM PUBLIC` no [criar-banco.sql](../../DB/init/criar-banco.sql) ([ADR-030](ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)) |
+| Custo | Código aberto, sem licença; uma instância pequena basta para os quatro serviços | `db.t3.micro` com 20 GiB `gp3`, no free plan da AWS (ADR-030) |
 
 **Consequências**:
 - ✅ Os dados ficam consistentes mesmo com várias requisições gravando ao mesmo tempo: o banco recusa duplicatas e referências quebradas dentro de cada serviço.
-- ✅ O mesmo banco roda na máquina de quem desenvolve e na AWS, então o que funciona localmente funciona na nuvem.
+- ✅ O mesmo banco roda na máquina de quem desenvolve e na AWS, na mesma versão (PostgreSQL 17, fixada no Terraform desde a ADR-030), então o que funciona localmente funciona na nuvem.
 - ✅ Não há servidor de banco para administrar.
-- ⚠ Uma zona só, sem backup e sem proteção contra exclusão: um Destroy apaga todos os dados. Aceito por ser um ambiente de estudo.
+- ⚠ Uma zona só, sem backup e sem proteção contra exclusão, numa instância que guarda os bancos dos quatro serviços (ADR-030): uma falha da instância tira o banco dos quatro ao mesmo tempo, e um Destroy deste monorepo apaga os dados de todos. Aceito por ser um ambiente de estudo.
 - ⚠ Banco compartilhado com a Lambda buscar-cliente (repo LAMBDA), que lê a tabela `clientes` direto: uma mudança nessa tabela também afeta a Lambda.
-- ⚠ A versão do PostgreSQL não está fixada no Terraform: o RDS usa a versão padrão da AWS no momento da criação, enquanto o ambiente local usa a 17.
 - ⚠ A publicação do evento acontece depois de gravar, fora da transação do banco (ADR-020). O débito de estoque, que gravava insumo por insumo, passou a usar uma transação única com a marca `estoque_debitado` (ADR-012).
 - ⚠ **Sem chave estrangeira entre os serviços** (fase 4): a referência da OS guarda ids de clientes, veículos e serviços sem chave estrangeira. Excluir um cadastro usado por uma OS não é mais bloqueado pelo banco (limitação aceita, ADR-019).
 - ⚠ A migration `ExtrairOrdemServico` (fase 4) apaga as tabelas antigas de OS, orçamento e indicadores. Os dados delas não são levados para o OS Service; num ambiente recriado do zero, isso não importa.
@@ -55,6 +55,7 @@ Usar um banco relacional **PostgreSQL no Amazon RDS**, com a configuração da [
   - rejeitada porque backup, atualização e disco ficariam por conta do time, ocupando um cluster pequeno (2 nós `t3.small`).
 - Um banco compartilhado entre a Management e os outros serviços (fase 4):
   - rejeitada porque manteria o acoplamento pelo banco que a separação em serviços quer remover (ADR-019 e ADR-021).
+  - A ADR-030 compartilha só a instância RDS, não o banco: cada serviço continua com o próprio banco e o próprio usuário, e o Postgres recusa o acesso de um serviço ao banco de outro.
 
 **Relação com Outras ADRs**:
 - **ADR-007**: acesso aos dados com Entity Framework Core e Npgsql: [ADR-007](ADR-007-EFCore-com-PostgreSQL.md).
@@ -69,6 +70,7 @@ Usar um banco relacional **PostgreSQL no Amazon RDS**, com a configuração da [
 - **ADR-025**: a linha do tempo da produção do Execução e Produção no Amazon DynamoDB, complementar ao PostgreSQL dele, no repo EXECUTION: [ADR-025](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-025-Linha-do-Tempo-da-Producao-no-DynamoDB.md).
 - **ADR-026**: o histórico da saga do OS Service no Amazon DynamoDB, complementar ao PostgreSQL dele, no repo OS-SERVICE: [ADR-026](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md).
 - **ADR-027**: o histórico de movimentações de estoque da Management no Amazon DynamoDB, complementar ao saldo da tabela `insumos`, neste monorepo: [ADR-027](ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md).
+- **ADR-030**: uma instância RDS só para os quatro serviços, com um banco e um usuário Postgres por serviço, criados por um Job no cluster: [ADR-030](ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md).
 
 ## Modelo de dados
 

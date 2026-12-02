@@ -52,6 +52,7 @@ As três nuvens atendem às necessidades N1 a N6. A escolha depende, principalme
 - ✅ O API Gateway chama um Lambda authorizer e alcança a rede privada (VPC Link e NLB interno) de forma nativa, com HTTPS no endereço padrão, sem domínio nem certificado próprios.
 - ✅ Lambda e API Gateway são cobrados por uso, e os nós `t3.small` são elegíveis ao nível gratuito (Free Tier) nesta conta.
 - ⚠ O control plane do EKS, os nós e o NLB são cobrados por hora enquanto existem.
+- ⚠ O free plan da conta limita o número de instâncias RDS: a terceira foi recusada, e os quatro serviços passaram a dividir uma instância ([ADR-030](../adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)).
 - ⚠ API Gateway, Lambda e IAM são serviços próprios da AWS: trocar de nuvem exigiria refazê-los.
 
 **Microsoft Azure**
@@ -81,7 +82,7 @@ Usar a AWS, na região `us-east-1`, para toda a infraestrutura:
 | Rede | VPC com sub-redes públicas e privadas em 2 zonas de disponibilidade | Monorepo (`kubernetes/`) |
 | Kubernetes | Amazon EKS, com 2 nós `t3.small` | Monorepo (`kubernetes/`) |
 | Entrada | Amazon API Gateway (HTTP API), VPC Link e NLB interno | Monorepo (`kubernetes/`) |
-| Banco | Amazon RDS for PostgreSQL (`db.t3.micro`) | Monorepo (`DB/`) |
+| Banco | Amazon RDS for PostgreSQL (`db.t3.micro`), uma instância para os quatro serviços ([ADR-030](../adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)) | Monorepo (`DB/`) |
 | Funções | AWS Lambda (.NET 10), publicadas com AWS SAM | LAMBDA |
 | Imagens | Amazon ECR, criado manualmente | Monorepo (pipelines da raiz) |
 | Estado do Terraform | Bucket S3 `terraform-state-soat16` | Monorepo (`kubernetes/` e `DB/`) |

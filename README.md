@@ -7,7 +7,7 @@ Software de gestão para uma oficina mecânica.
 Tech Challenge da Fase 4 do curso SOAT16 da FIAP. Este é o **monorepo do serviço Management**, com quatro partes: a aplicação (.NET), o banco (Amazon RDS PostgreSQL e uma tabela do Amazon DynamoDB, com o histórico de movimentações de estoque), as filas (Amazon SQS) e o cluster com a borda (Amazon EKS e API Gateway). Na fase 3, a aplicação, o banco e o cluster ficavam em três repositórios separados (APP, DB e K8S).
 
 O sistema tem cinco repositórios:
-- **MANAGEMENT** (este): cadastros (clientes, veículos, serviços e insumos), estoque (com o histórico de movimentações), validação da OS e o e-mail de mudança de status. Também cria a rede, o cluster, o API Gateway, o Datadog e as filas usados pelos outros serviços.
+- **MANAGEMENT** (este): cadastros (clientes, veículos, serviços e insumos), estoque (com o histórico de movimentações), validação da OS e o e-mail de mudança de status. Também cria a rede, o cluster, o API Gateway, o Datadog, as filas e a instância RDS (com o banco de cada serviço) usados pelos outros serviços.
 - [OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658): o microsserviço de ordens de serviço (OS), com banco próprio. Na fase 4, o ciclo de vida da OS saiu deste repositório e foi para lá ([ADR-019](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-019-OS-Service-Microsservico-com-Banco-Proprio.md)).
 - [BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658): o microsserviço de orçamento e pagamento (Mercado Pago), com banco próprio. Na fase 4, o orçamento também saiu deste repositório e foi para lá ([ADR-021](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-021-Billing-Service-Orcamento-e-Pagamentos-com-Banco-Proprio.md)).
 - [EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658): o microsserviço de Execução e Produção, com banco próprio: a fila de produção da oficina, o início do diagnóstico e o início e a finalização da execução ([ADR-023](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-023-Execucao-e-Producao-Fila-de-Execucao-e-Status-por-Eventos.md)). Ele avisa o OS Service por eventos; quem muda o status da OS continua sendo o OS Service.
@@ -26,7 +26,7 @@ Grupo:
 ├── e2e/                  Collection do Postman da Management API (cadastros) e environment da AWS
 ├── docker-compose.yml    Postgres + ElasticMQ (SQS local) + DynamoDB Local + Management API para rodar localmente
 ├── elasticmq.conf        Filas FIFO do ElasticMQ, as mesmas do SQS na AWS
-├── DB/                   Terraform do Amazon RDS PostgreSQL e da tabela DynamoDB da Management
+├── DB/                   Terraform do Amazon RDS PostgreSQL (instância única dos quatro serviços) e da tabela DynamoDB da Management, e o Job que cria os bancos
 ├── SQS/                  Terraform das filas Amazon SQS FIFO, dos usuários IAM (com a política DynamoDB da Management) e das chaves no SSM
 ├── kubernetes/           Terraform da VPC, EKS, API Gateway, NLB e addons (Datadog), e os manifests Kubernetes
 ├── docs/                 Arquitetura, saga, observabilidade, ADRs e RFCs
@@ -37,7 +37,7 @@ Grupo:
 |---|---|---|
 | [server/](./server/) | Código .NET 10 da `TechChallenge.Oficina.Management.API` e testes | Seções 2 a 4 deste README |
 | [e2e/](./e2e/) | Collection do Postman e environment da AWS | Seção 8 |
-| [DB/](./DB/) | Amazon RDS PostgreSQL e a tabela DynamoDB do histórico de movimentações de estoque (state `techchallenge-oficina/fase-4/database.tfstate`) | [DB/README.md](./DB/README.md) |
+| [DB/](./DB/) | Amazon RDS PostgreSQL, uma instância só com o banco e o usuário de cada um dos quatro serviços (senhas no SSM Parameter Store e o Job `DB/init`, que cria os bancos, [ADR-030](./docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)), e a tabela DynamoDB do histórico de movimentações de estoque (state `techchallenge-oficina/fase-4/database.tfstate`) | [DB/README.md](./DB/README.md) |
 | [SQS/](./SQS/) | Filas FIFO entre a Management, o OS Service, o Billing e o Execução e Produção, com DLQ, usuários IAM (o da Management também com a política da tabela DynamoDB) e chaves no SSM Parameter Store (state `techchallenge-oficina/fase-4/sqs.tfstate`) | [SQS/README.md](./SQS/README.md) |
 | [kubernetes/](./kubernetes/) | `infra/foundation` (VPC, EKS, API Gateway, VPC Link e NLB, com as rotas das quatro APIs), `infra/addons` (Metrics Server, Datadog Agent e recursos do Datadog) e `k8s/` (manifests da Management API, via Kustomize) | [kubernetes/README.md](./kubernetes/README.md) |
 | [docs/](./docs/) | Visão geral, documentação da saga da OS (`docs/saga/`), contrato de observabilidade, ADRs e RFCs | [docs/arquitetura.md](./docs/arquitetura.md) e [docs/saga/](./docs/saga/visao-geral-saga.md) |
@@ -98,7 +98,7 @@ A mensageria segue o mesmo padrão do e-mail: os casos de uso publicam eventos p
 
 ### 2.1. Visão Geral
 
-As decisões arquiteturais estão documentadas como ADRs (Architecture Decision Records) em [docs/adr/](./docs/adr/). As RFCs (Request for Comments) são propostas que compararam opções antes de uma decisão e ficam em [docs/rfc/](./docs/rfc/). A numeração é compartilhada com os repositórios OS-SERVICE, que guarda a ADR-019 e a ADR-026, BILLING, que guarda a ADR-021, a ADR-022 e a ADR-024, EXECUTION, que guarda a ADR-023 e a ADR-025, e LAMBDA, que guarda a RFC-003. As demais, inclusive a ADR-027, a ADR-028 e a ADR-029, ficam neste monorepo.
+As decisões arquiteturais estão documentadas como ADRs (Architecture Decision Records) em [docs/adr/](./docs/adr/). As RFCs (Request for Comments) são propostas que compararam opções antes de uma decisão e ficam em [docs/rfc/](./docs/rfc/). A numeração é compartilhada com os repositórios OS-SERVICE, que guarda a ADR-019 e a ADR-026, BILLING, que guarda a ADR-021, a ADR-022 e a ADR-024, EXECUTION, que guarda a ADR-023 e a ADR-025, e LAMBDA, que guarda a RFC-003. As demais, inclusive a ADR-027, a ADR-028, a ADR-029 e a ADR-030, ficam neste monorepo.
 
 | ADR | Resumo | Link |
 |-----|--------|------|
@@ -130,6 +130,7 @@ As decisões arquiteturais estão documentadas como ADRs (Architecture Decision 
 | ADR-027 — Histórico de movimentações de estoque no Amazon DynamoDB | A Management grava cada movimentação de estoque de um insumo (cadastro, ajuste do saldo e débito do pagamento aprovado, com o saldo antes e depois) numa tabela DynamoDB (NoSQL) própria, em *best-effort* e com expiração em 180 dias, no mesmo padrão dos outros três serviços. A política da tabela fica no `SQS/infra`, junto do usuário IAM da Management. O saldo no PostgreSQL continua sendo a fonte da verdade. | [ver](./docs/adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md) |
 | ADR-028 — Saga coreografada em vez de orquestrada | A saga da OS entre os quatro serviços é coreografada: cada serviço grava a sua parte, publica um evento e reage aos eventos dos outros, sem um orquestrador central, que seria gargalo e ponto único de falha. O fluxo completo está documentado em [docs/saga/](./docs/saga/visao-geral-saga.md). | [ver](./docs/adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md) |
 | ADR-029 — Testes BDD com Reqnroll | Um fluxo de cada um dos quatro serviços é descrito em Gherkin, em português, e executado pelo Reqnroll no projeto de testes de integração, com o mesmo fixture (DI real, banco em memória e mocks nas fronteiras). Os cenários rodam no `dotnet test` e no CI, sem mudar a pipeline. | [ver](./docs/adr/ADR-029-Testes-BDD-com-Reqnroll.md) |
+| ADR-030 — Instância RDS Única com Banco por Serviço | O free plan da AWS recusou a terceira instância RDS. Os quatro serviços passam a usar uma só instância (`techchallenge-oficina-postgres`, `db.t3.micro`), criada pelo `DB/infra`, com um banco e um usuário Postgres dono por serviço. A senha de cada usuário fica no SSM, e um Job no cluster (`DB/init`) cria os bancos e os usuários. O Postgres recusa a conexão de um serviço ao banco de outro. | [ver](./docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md) |
 
 | RFC | Resumo | Link |
 |-----|--------|------|
@@ -437,25 +438,25 @@ Abaixo, você encontra uma tabela com o resumo dos requisitos implementados: os 
 
 ## 6. Infraestrutura
 
-A infraestrutura fica em três pastas deste monorepo. O OS Service, o Billing e o Execução e Produção têm o próprio banco (RDS e tabela DynamoDB) e os próprios manifests, nos repositórios OS-SERVICE, BILLING e EXECUTION, e as Lambdas de autenticação ficam no repositório LAMBDA.
+A infraestrutura fica em três pastas deste monorepo. O OS Service, o Billing e o Execução e Produção têm a própria tabela DynamoDB e os próprios manifests, nos repositórios OS-SERVICE, BILLING e EXECUTION, e o próprio banco PostgreSQL, na instância RDS criada aqui ([ADR-030](./docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)). As Lambdas de autenticação ficam no repositório LAMBDA.
 
 | Parte | Onde | Responsabilidade |
 |---|---|---|
 | Aplicação | [server/](./server/) | Código .NET, testes e imagem Docker, publicada no Amazon ECR |
 | Cluster e borda | [kubernetes/](./kubernetes/README.md) | VPC, Amazon EKS, Amazon API Gateway (acesso externo às quatro APIs: `/management`, `/os`, `/billing` e `/execution`, mais a rota pública do webhook do Mercado Pago), VPC Link e NLB interno, addons (Metrics Server e Datadog Agent), recursos do Datadog (métricas de log, monitores, synthetics e dashboard) e manifests Kubernetes da Management API. O pipeline gera o Secret com a connection string do RDS, a chave do Resend e a chave do usuário IAM da Management (SQS e DynamoDB) |
-| Banco | [DB/](./DB/README.md) | Amazon RDS PostgreSQL e a tabela DynamoDB do histórico de movimentações de estoque (`techchallenge-oficina-management-estoque-historico`, ADR-027). O schema do PostgreSQL é criado pelas migrations da API, no startup (ADR-009) |
+| Banco | [DB/](./DB/README.md) | Amazon RDS PostgreSQL, uma instância só para os quatro serviços (ADR-030): o Terraform gera a senha do usuário de cada serviço e a publica no SSM Parameter Store, e o Job `DB/init`, que o apply dos manifests roda no cluster, cria os bancos e os usuários. Também a tabela DynamoDB do histórico de movimentações de estoque (`techchallenge-oficina-management-estoque-historico`, ADR-027). As tabelas do PostgreSQL de cada serviço são criadas pelas migrations da API dele, no startup (ADR-009) |
 | Filas | [SQS/](./SQS/README.md) | Quatro filas Amazon SQS FIFO (uma de entrada por serviço), com DLQ, um usuário IAM por serviço e as chaves de acesso no SSM Parameter Store. O usuário da Management também recebe aqui a política da tabela DynamoDB dela (`dynamodb-historico-estoque`) |
-| OS Service | [OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658) (outro repositório) | Código do OS Service, o RDS dele (`techchallenge-oficina-os-postgres`), a tabela DynamoDB do histórico da saga (`techchallenge-oficina-os-saga-historico`, com a policy dela no usuário IAM do OS Service criado aqui) e os manifests no namespace `os-service`. Usa a VPC, o EKS, a rota `/os` do API Gateway, o NLB (NodePort 30081) e as filas criados aqui |
-| Billing | [BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658) (outro repositório) | Código do Billing, o RDS dele (`techchallenge-oficina-billing-postgres`), a tabela DynamoDB do histórico de pagamentos (`techchallenge-oficina-billing-pagamentos-historico`, com a policy dela no usuário IAM do Billing criado aqui) e os manifests no namespace `billing`. Usa a VPC, o EKS, as rotas `/billing` e do webhook no API Gateway, o NLB (NodePort 30082) e as filas criados aqui |
-| Execução e Produção | [EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658) (outro repositório) | Código do Execução e Produção, o RDS dele (`techchallenge-oficina-execution-postgres`), a tabela DynamoDB da linha do tempo da produção (`techchallenge-oficina-execution-producao-historico`, com a policy dela no usuário IAM do Execução e Produção criado aqui) e os manifests no namespace `execution`. Usa a VPC, o EKS, a rota `/execution` do API Gateway, o NLB (NodePort 30083) e as filas criados aqui |
+| OS Service | [OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658) (outro repositório) | Código do OS Service, a tabela DynamoDB do histórico da saga (`techchallenge-oficina-os-saga-historico`, com a policy dela no usuário IAM do OS Service criado aqui) e os manifests no namespace `os-service`. Usa a VPC, o EKS, a rota `/os` do API Gateway, o NLB (NodePort 30081), as filas e o banco `oficina_os` (na instância RDS) criados aqui |
+| Billing | [BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658) (outro repositório) | Código do Billing, a tabela DynamoDB do histórico de pagamentos (`techchallenge-oficina-billing-pagamentos-historico`, com a policy dela no usuário IAM do Billing criado aqui) e os manifests no namespace `billing`. Usa a VPC, o EKS, as rotas `/billing` e do webhook no API Gateway, o NLB (NodePort 30082), as filas e o banco `oficina_billing` (na instância RDS) criados aqui |
+| Execução e Produção | [EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658) (outro repositório) | Código do Execução e Produção, a tabela DynamoDB da linha do tempo da produção (`techchallenge-oficina-execution-producao-historico`, com a policy dela no usuário IAM do Execução e Produção criado aqui) e os manifests no namespace `execution`. Usa a VPC, o EKS, a rota `/execution` do API Gateway, o NLB (NodePort 30083), as filas e o banco `oficina_execution` (na instância RDS) criados aqui |
 | Autenticação | [LAMBDA](https://github.com/GuiToniello/tech-challenge-fase-4-LAMBDA-soat16-rm374658) (outro repositório) | Lambda authorizer do API Gateway (JWT do Auth0 com a claim `cpf`) e Lambda `POST /auth/token`, que gera o JWT com o CPF do cliente |
 
 **Ordem para subir:**
-1. **Bootstrap** deste repositório, que roda tudo na sequência: testes → foundation → addons → RDS e tabela DynamoDB → imagem no ECR → manifests. As filas SQS (com os usuários IAM e a política da tabela DynamoDB da Management) sobem em paralelo, logo depois dos testes, e antes dos manifests.
-2. **Bootstrap do repo OS-SERVICE e, depois dele, o do EXECUTION**: o OS Service precisa consumir os eventos novos (`DiagnosticoIniciado` e `ExecucaoFinalizada`) antes de o Execução e Produção publicá-los. O **Bootstrap do BILLING** pode rodar a qualquer momento depois do deste repositório. Os três usam a VPC, o EKS, as rotas `/os`, `/billing` e `/execution` e as filas criados aqui.
+1. **Bootstrap** deste repositório, que roda tudo na sequência: testes → foundation → addons → RDS e tabela DynamoDB → imagem no ECR → Job dos bancos (`DB/init`) e manifests. As filas SQS (com os usuários IAM e a política da tabela DynamoDB da Management) sobem em paralelo, logo depois dos testes, e antes dos manifests.
+2. **Bootstrap do repo OS-SERVICE e, depois dele, o do EXECUTION**: o OS Service precisa consumir os eventos novos (`DiagnosticoIniciado` e `ExecucaoFinalizada`) antes de o Execução e Produção publicá-los. O **Bootstrap do BILLING** pode rodar a qualquer momento depois do deste repositório. Os três usam a VPC, o EKS, as rotas `/os`, `/billing` e `/execution`, as filas e o banco de cada um na instância RDS criados aqui.
 3. **Deploy do repo LAMBDA**, que usa a VPC e o RDS criados aqui.
 
-**Ordem para derrubar:** primeiro o **Destroy dos repos LAMBDA, OS-SERVICE, BILLING e EXECUTION**, em qualquer ordem, depois o **Destroy deste repositório**, que remove o SQS (em paralelo) e RDS e tabela DynamoDB → addons → foundation. O Destroy deste repositório falha se o SG da Lambda ou o RDS do OS Service, do Billing ou do Execução e Produção (ou o SG de um deles) ainda existirem.
+**Ordem para derrubar:** primeiro o **Destroy dos repos LAMBDA, OS-SERVICE, BILLING e EXECUTION**, em qualquer ordem, depois o **Destroy deste repositório**, que remove o SQS (em paralelo) e RDS e tabela DynamoDB → addons → foundation. O Destroy deste repositório falha se o SG da Lambda ou a tabela DynamoDB do OS Service, do Billing ou do Execução e Produção ainda existirem, porque ele apaga a instância RDS com os bancos dos quatro serviços.
 
 O ECR é criado manualmente e fica fora de qualquer `destroy` (6.2).
 
@@ -464,7 +465,8 @@ flowchart LR
   subgraph Mono[Este monorepo]
     Code[server/\nCodigo + testes] --> Image[docker compose build\nmanagement-api]
     Infra[kubernetes/infra\nVPC, EKS, API Gateway, NLB, addons]
-    DBTF[DB/infra\nRDS e tabela DynamoDB]
+    DBTF[DB/infra\nRDS, senhas no SSM\ne tabela DynamoDB]
+    DBINIT[DB/init\nJob dos bancos]
     SQSTF[SQS/infra\nfilas, usuarios IAM, SSM\ne politica do DynamoDB]
     Manifests[kubernetes/k8s\nmanifests]
   end
@@ -473,16 +475,20 @@ flowchart LR
   Infra --> EKS[Amazon EKS\nPods da management-api]
   Manifests -->|kubectl apply -k + rollout restart| EKS
   EKS -->|pull| ECR
-  EKS -->|PostgreSQL 5432| RDS[Amazon RDS]
+  EKS -->|PostgreSQL 5432| RDS[Amazon RDS\ninstancia unica,\num banco por servico]
   DBTF --> RDS
+  DBINIT -->|cria os bancos e os usuarios| RDS
   DBTF --> DDB[(Amazon DynamoDB\nmovimentacoes de estoque)]
   EKS -->|historico de estoque| DDB
   SQSTF --> SQS[Amazon SQS\nfilas FIFO]
   EKS -->|publica e consome eventos| SQS
   LAMBDA[Repo LAMBDA\nauthorizer e /auth/token] -.->|usa a VPC e o RDS| RDS
-  OSREPO[Repo OS-SERVICE\nOS Service e o RDS dele] -.->|usa a VPC, o EKS, a rota /os e as filas| EKS
-  BILLREPO[Repo BILLING\nBilling e o RDS dele] -.->|usa a VPC, o EKS, a rota /billing e as filas| EKS
-  EXECREPO[Repo EXECUTION\nExecucao e Producao e o RDS dele] -.->|usa a VPC, o EKS, a rota /execution e as filas| EKS
+  OSREPO[Repo OS-SERVICE\nOS Service e a tabela DynamoDB dele] -.->|usa a VPC, o EKS, a rota /os e as filas| EKS
+  BILLREPO[Repo BILLING\nBilling e a tabela DynamoDB dele] -.->|usa a VPC, o EKS, a rota /billing e as filas| EKS
+  EXECREPO[Repo EXECUTION\nExecucao e Producao e a tabela DynamoDB dele] -.->|usa a VPC, o EKS, a rota /execution e as filas| EKS
+  OSREPO -.->|banco oficina_os| RDS
+  BILLREPO -.->|banco oficina_billing| RDS
+  EXECREPO -.->|banco oficina_execution| RDS
 ```
 
 ### 6.1 Contrato entre as partes
@@ -493,11 +499,11 @@ flowchart LR
 | Porta e health | A API escuta em `8080` e expõe `/health` sem autenticação. Ele é usado pelas probes do Kubernetes, pelo health check do NLB do API Gateway e pelos synthetics do Datadog |
 | Health com banco | A API expõe `/health/ready` sem autenticação: verifica o banco e responde `Healthy` (200) ou `Unhealthy` (503). É consultado só pelo `http_check` do Datadog Agent. O `readinessProbe` e o NLB continuam em `/health`, que não depende do banco |
 | Rotas | As rotas ficam na raiz (`/api/...` e `/health`), sem `PathBase`. O API Gateway recebe `/management/...` e remove o prefixo antes de encaminhar. `/os/...` vai para o OS Service (repo OS-SERVICE), `/billing/...` vai para o Billing (repo BILLING), `/execution/...` vai para o Execução e Produção (repo EXECUTION), e `POST /auth/token`, para a Lambda do repo LAMBDA |
-| Configuração | Na AWS, `DatabaseSettings__ConnectionString`, `ResendSettings__ApiKey`, `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` (chave do usuário IAM da Management, que serve ao SQS e à tabela DynamoDB, lida do SSM) vêm do Secret `oficina-api-secrets`, gerado pelo pipeline (`_k8s-apply.yml`). O ConfigMap `management-api-config` define `ASPNETCORE_*`, `AllowedHosts`, o nível de log, as filas (`SqsSettings__FilaConsumo` e a lista `SqsSettings__FilasPublicacao__0` a `__2`), a tabela do histórico de movimentações de estoque (`DynamoDbSettings__TabelaHistoricoEstoque`) e o `AWS_REGION`. Ele sobrescreve a seção `Serilog` do `appsettings.json` com `Serilog__MinimumLevel__Default` e `Serilog__MinimumLevel__Override__Microsoft.AspNetCore`. `AuthSettings` e o restante de `ResendSettings` (`FromEmail`, `SendEmailOnStatusChange`) vêm do `appsettings.json` da imagem |
+| Configuração | Na AWS, `DatabaseSettings__ConnectionString` (do usuário `management`, lida do SSM), `ResendSettings__ApiKey`, `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` (chave do usuário IAM da Management, que serve ao SQS e à tabela DynamoDB, lida do SSM) vêm do Secret `oficina-api-secrets`, gerado pelo pipeline (`_k8s-apply.yml`). O ConfigMap `management-api-config` define `ASPNETCORE_*`, `AllowedHosts`, o nível de log, as filas (`SqsSettings__FilaConsumo` e a lista `SqsSettings__FilasPublicacao__0` a `__2`), a tabela do histórico de movimentações de estoque (`DynamoDbSettings__TabelaHistoricoEstoque`) e o `AWS_REGION`. Ele sobrescreve a seção `Serilog` do `appsettings.json` com `Serilog__MinimumLevel__Default` e `Serilog__MinimumLevel__Override__Microsoft.AspNetCore`. `AuthSettings` e o restante de `ResendSettings` (`FromEmail`, `SendEmailOnStatusChange`) vêm do `appsettings.json` da imagem |
 | Eventos | A API consome a fila `techchallenge-oficina-management.fifo` e publica o mesmo envelope na `techchallenge-oficina-os-service.fifo`, na `techchallenge-oficina-billing.fifo` e na `techchallenge-oficina-execution.fifo` (*fan-out* no publicador), com os eventos da [ADR-020](./docs/adr/ADR-020-Eventos-com-SQS-e-Saga-Coreografada.md). Cada serviço consome a própria fila e publica nas filas dos serviços que consomem algum evento dele: o OS Service, nas da Management, do Billing e do Execução e Produção; o Billing, nas do OS Service e da Management; o Execução e Produção, só na do OS Service. As filas são criadas por [SQS/](./SQS/README.md) |
 | Logs | JSON no stdout, 1 por linha (Serilog), com `timestamp`, `level`, `message`, `evento`, `logger.name`, `dd.*`, `error.*` e as propriedades dos eventos. O Datadog Agent coleta o stdout dos pods. As métricas de log, os monitores e o dashboard dependem dos nomes de eventos, propriedades e valores de [docs/observabilidade.md](./docs/observabilidade.md), que o OS Service, o Billing e o Execução e Produção também seguem |
 | Datadog | O Deployment tem as labels `tags.datadoghq.com/env: study` e `tags.datadoghq.com/service: management-api`, que definem as tags `env` e `service` de logs, traces e métricas. O Agent injeta o tracer .NET nos pods dos namespaces `oficina`, `os-service` (OS Service, `os-service-api`), `billing` (Billing, `billing-api`) e `execution` (Execução e Produção, `execution-api`) |
-| Banco | As migrations do EF Core rodam no startup da API. Com um RDS novo (vazio), as tabelas são criadas quando a API sobe. A Lambda `buscar-cliente` do repo LAMBDA lê a tabela `clientes`. O OS Service, o Billing e o Execução e Produção não acessam este banco. A tabela DynamoDB do histórico de movimentações de estoque é criada pelo Terraform (`DB/infra`): na AWS, a API só grava e consulta (`PutItem` e `Query`) |
+| Banco | O banco da Management é o `oficina`, com o usuário `management`, dono só dele, na instância RDS que também guarda os bancos dos outros três serviços (ADR-030). As migrations do EF Core rodam no startup da API. Com um RDS novo (vazio), o Job `DB/init` cria o banco e o usuário, e as tabelas são criadas quando a API sobe. A Lambda `buscar-cliente` do repo LAMBDA lê a tabela `clientes`, com o usuário master. O OS Service, o Billing e o Execução e Produção não acessam este banco: o acesso de `PUBLIC` é revogado (`REVOKE ALL ON DATABASE ... FROM PUBLIC`), e o Postgres recusa a conexão do usuário de outro serviço. A tabela DynamoDB do histórico de movimentações de estoque é criada pelo Terraform (`DB/infra`): na AWS, a API só grava e consulta (`PutItem` e `Query`) |
 
 ### 6.2 ECR (manual)
 
@@ -521,13 +527,13 @@ Localmente, o `docker compose` mostra o mesmo JSON, só sem o objeto `dd`, porqu
 
 O CI/CD usa GitHub Actions, com pipelines únicos para a aplicação, o banco, as filas e o cluster. Os detalhes estão em [.github/workflows/README.md](./.github/workflows/README.md).
 
-- **Bootstrap** (manual): testes → foundation → addons → RDS e tabela DynamoDB (`DB/infra`) → build e push da imagem → `kubectl apply` com restart. As filas SQS (`SQS/infra`, com os usuários IAM e a política da tabela DynamoDB da Management) sobem em paralelo, logo depois dos testes, e antes do `kubectl apply`. Use na primeira criação, para recriar o ambiente depois do Destroy e para reaplicar a HEAD da `main`. Depois, rode os Bootstraps dos repos OS-SERVICE e EXECUTION, nesta ordem, e o do BILLING (a qualquer momento), e por fim o Deploy do repo LAMBDA.
+- **Bootstrap** (manual): testes → foundation → addons → RDS e tabela DynamoDB (`DB/infra`) → build e push da imagem → Job dos bancos (`DB/init`) e `kubectl apply` com restart. As filas SQS (`SQS/infra`, com os usuários IAM e a política da tabela DynamoDB da Management) sobem em paralelo, logo depois dos testes, e antes do `kubectl apply`. Use na primeira criação, para recriar o ambiente depois do Destroy e para reaplicar a HEAD da `main`. Depois, rode os Bootstraps dos repos OS-SERVICE e EXECUTION, nesta ordem, e o do BILLING (a qualquer momento), e por fim o Deploy do repo LAMBDA.
 - **Deploy**:
   - **Pull Request para a `main`:** build e testes, validação offline do Terraform (foundation, addons, DB e SQS) e do Kustomize. Também roda os `plan` informativos.
-  - **Push na `main`:** aplica só o que mudou, na ordem: foundation → addons → RDS e tabela DynamoDB → imagem → manifests. O SQS é aplicado em paralelo, antes dos manifests. O passo dos manifests reinicia a API.
-- **Destroy** (manual, com `confirm=destroy` e aprovação no environment `destroy`): confere que as Lambdas e os RDS do OS Service, do Billing e do Execução e Produção já foram destruídos e remove o SQS (em paralelo) e RDS e tabela DynamoDB → addons → foundation.
-- **K8s Apply** (manual): reaplica os manifests e reinicia a API. Use, por exemplo, depois de trocar `RESEND_API_KEY`.
-- **Trocar `RDS_PASSWORD`:** rode o Bootstrap, que aplica a senha nova no RDS e recria o Secret da API. Depois rode o Deploy do repo LAMBDA.
+  - **Push na `main`:** aplica só o que mudou, na ordem: foundation → addons → RDS e tabela DynamoDB → imagem → manifests. O SQS é aplicado em paralelo, antes dos manifests. O passo dos manifests roda antes o Job dos bancos (`DB/init`) e reinicia a API.
+- **Destroy** (manual, com `confirm=destroy` e aprovação no environment `destroy`): confere que as Lambdas e as tabelas DynamoDB do OS Service, do Billing e do Execução e Produção já foram destruídas e remove o SQS (em paralelo) e RDS (com os bancos dos quatro serviços) e tabela DynamoDB → addons → foundation.
+- **K8s Apply** (manual): roda o Job dos bancos, reaplica os manifests e reinicia a API. Use, por exemplo, depois de trocar `RESEND_API_KEY`.
+- **Trocar `RDS_PASSWORD`** (senha do usuário master, usada só pelo Job dos bancos e pela Lambda): rode o Bootstrap, que aplica a senha nova no RDS antes do Job. Depois rode o Deploy do repo LAMBDA.
 
 ```mermaid
 flowchart LR
@@ -546,16 +552,16 @@ flowchart LR
 
 Apply, destroy e o push da imagem só rodam a partir da `main`: disparados em outra branch, os jobs falham com erro.
 
-**Atenção ao primeiro push na `main`:** todos os arquivos entram como alterados. Por isso, o Deploy tenta aplicar tudo: foundation, addons, RDS, SQS, imagem e manifests. Isso **cria o ambiente inteiro na AWS (custo)**. O mesmo vale para o primeiro push dos repos OS-SERVICE, BILLING e EXECUTION, que criam o RDS de cada um.
+**Atenção ao primeiro push na `main`:** todos os arquivos entram como alterados. Por isso, o Deploy tenta aplicar tudo: foundation, addons, RDS, SQS, imagem e manifests. Isso **cria o ambiente inteiro na AWS (custo)**. O mesmo vale para o primeiro push dos repos OS-SERVICE, BILLING e EXECUTION, que aplicam a tabela DynamoDB e os manifests de cada um (o banco deles fica na instância RDS deste repositório).
 - **Se ainda não quiser subir o ambiente:** faça o primeiro push sem os secrets da AWS configurados. Os jobs de apply falham logo na credencial e não criam nada.
 - **Quando quiser subir:** configure tudo e rode o Bootstrap.
 
 Antes de subir o ambiente:
 - crie o ECR (6.2);
 - configure os secrets, as variables e o environment `destroy`;
-- libere ao usuário IAM `terraform` as novas chaves de state (`techchallenge-oficina/fase-4/*` no bucket `terraform-state-soat16`), as permissões de DynamoDB usadas pelo `DB/infra` ([DB/README.md](./DB/README.md)) e as de SQS, IAM (inclusive `iam:PutUserPolicy`, `iam:GetUserPolicy` e `iam:DeleteUserPolicy`, da política do DynamoDB) e SSM usadas pelo `SQS/infra` ([SQS/README.md](./SQS/README.md)). Hoje ele é administrador.
+- libere ao usuário IAM `terraform` as novas chaves de state (`techchallenge-oficina/fase-4/*` no bucket `terraform-state-soat16`), as permissões de DynamoDB e de SSM (parâmetros `/techchallenge-oficina/rds/*`, com as senhas dos bancos) usadas pelo `DB/infra` ([DB/README.md](./DB/README.md)) e as de SQS, IAM (inclusive `iam:PutUserPolicy`, `iam:GetUserPolicy` e `iam:DeleteUserPolicy`, da política do DynamoDB) e SSM usadas pelo `SQS/infra` ([SQS/README.md](./SQS/README.md)). Hoje ele é administrador.
 
-Tudo isso está em [.github/workflows/README.md](./.github/workflows/README.md). Não há secret do GitHub para o SQS nem para o DynamoDB: a chave vem do SSM, e a tabela, do `DB/infra`.
+Tudo isso está em [.github/workflows/README.md](./.github/workflows/README.md). Não há secret do GitHub para o SQS, para o DynamoDB nem para os bancos dos serviços: a chave do SQS e as senhas dos bancos vêm do SSM, e a tabela, do `DB/infra`. O secret `RDS_PASSWORD` é só a senha do usuário master.
 
 **Desative também os workflows dos repositórios APP, DB e K8S da fase 3.** Eles usam os mesmos nomes de recursos na AWS e publicam no mesmo ECR. O ambiente da fase 3 precisa estar destruído antes do primeiro Bootstrap deste repositório.
 

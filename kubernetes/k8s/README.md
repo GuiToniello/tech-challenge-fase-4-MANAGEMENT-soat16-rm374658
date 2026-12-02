@@ -53,15 +53,15 @@ flowchart TD
 ```
 
 ## 3. Ordem de aplicação
-Pré-requisitos (o workflow **Bootstrap** faz os quatro e, no fim, aplica os manifests):
+Pré-requisitos (o workflow **Bootstrap** faz os quatro e, no fim, roda o Job dos bancos e aplica os manifests):
 1. Cluster, API Gateway e addons: foundation → addons, em `kubernetes/infra/`. O API Gateway, o VPC Link e o NLB são criados pela foundation. O Metrics Server e o Datadog Agent são instalados pelo Terraform via Helm, em `kubernetes/infra/addons`.
-2. RDS e a tabela DynamoDB do histórico de movimentações de estoque: `DB/infra` ([DB/README.md](../../DB/README.md)).
+2. RDS (a instância única dos quatro serviços e, no SSM, a senha e a connection string do usuário de cada banco, em `/techchallenge-oficina/rds/<servico>/*`) e a tabela DynamoDB do histórico de movimentações de estoque: `DB/infra` ([DB/README.md](../../DB/README.md)).
 3. Filas SQS, a chave da Management no SSM e a política dela na tabela DynamoDB: `SQS/infra` ([SQS/README.md](../../SQS/README.md)), em paralelo com os passos 1 e 2.
 4. Imagem no ECR: build e push da Management API (`server/`) no repositório ECR `techchallenge-oficina-management`.
 
-A aplicação é feita pelo CI, sempre pelo workflow reutilizável [_k8s-apply.yml](../../.github/workflows/_k8s-apply.yml): ele descobre o endpoint do RDS, lê no SSM a chave do usuário IAM da Management (SQS e DynamoDB), gera o `kubernetes/k8s/.env`, roda `kubectl apply -k kubernetes/k8s` e, se pedido, faz o rollout restart da API. Ele é chamado:
+A aplicação é feita pelo CI, sempre pelo workflow reutilizável [_k8s-apply.yml](../../.github/workflows/_k8s-apply.yml): ele descobre o endpoint e o usuário master do RDS, lê no SSM a connection string e a chave do usuário IAM da Management (SQS e DynamoDB), gera o `kubernetes/k8s/.env`, roda o Job `oficina-db-init` ([DB/init/job.yml](../../DB/init/job.yml), fora desta pasta), que cria ou confere o banco e o usuário de cada um dos quatro serviços e é apagado logo depois, roda `kubectl apply -k kubernetes/k8s` e, se pedido, faz o rollout restart da API. Ele é chamado:
 - pelo **Bootstrap**, no fim, com restart;
-- pelo **Deploy**, em push na `main` que altere qualquer parte (aplicação, `DB/infra`, `SQS/infra`, `kubernetes/infra` ou `kubernetes/k8s`), com restart;
+- pelo **Deploy**, em push na `main` que altere qualquer parte (aplicação, `DB/infra`, `DB/init`, `SQS/infra`, `kubernetes/infra` ou `kubernetes/k8s`), com restart;
 - pelo workflow manual **K8s Apply** ([k8s-apply.yml](../../.github/workflows/k8s-apply.yml)), com o input `restart-pods` (padrão `true`).
 
 Apply só a partir da `main`. Detalhes em [.github/workflows/README.md](../../.github/workflows/README.md).
@@ -69,7 +69,7 @@ Apply só a partir da `main`. Detalhes em [.github/workflows/README.md](../../.g
 Para aplicar manualmente, a partir da raiz do monorepo e com o `kubernetes/k8s/.env` preenchido (seção 5):
 - `kubectl apply -k kubernetes/k8s`
 
-Não use `kubectl apply -f` por pasta: o Secret `oficina-api-secrets` só é gerado pelo Kustomize.
+O Job dos bancos precisa ter rodado antes (o CI o roda em todo apply): sem ele, o usuário `management` não existe, e a API não conecta no banco `oficina`. Não use `kubectl apply -f` por pasta: o Secret `oficina-api-secrets` só é gerado pelo Kustomize.
 
 Comandos para verificação:
 - `kubectl get pods,svc,hpa -n oficina`
@@ -118,19 +118,19 @@ O admission controller do Datadog lê esses labels e injeta `DD_ENV` e `DD_SERVI
 
 ## 5. Secret da API
 O [kustomization.yaml](kustomization.yaml) gera o Secret `oficina-api-secrets` a partir do `k8s/.env`, com as chaves de [.env.example](.env.example):
-- `DatabaseSettings__ConnectionString`: aponta para o RDS criado em [DB/](../../DB/README.md).
+- `DatabaseSettings__ConnectionString`: aponta para o banco `oficina`, na instância RDS criada em [DB/](../../DB/README.md), com o usuário `management`.
 - `ResendSettings__ApiKey`: chave de envio de email (Resend).
 - `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`: chave do usuário IAM `techchallenge-oficina-management-sqs`, que consome a fila da Management, publica nas do OS Service, do Billing e do Execução e Produção e grava e consulta a tabela DynamoDB do histórico de movimentações de estoque (política `dynamodb-historico-estoque`) ([SQS/README.md](../../SQS/README.md)). O SDK da AWS lê essas variáveis sozinho.
 
 No CI, o apply dos manifests gera o `kubernetes/k8s/.env`:
-- Descobre o endpoint pelo identifier do RDS (variable `RDS_INSTANCE_IDENTIFIER`, `techchallenge-oficina-postgres`).
-- Monta a connection string com as variables `RDS_DATABASE` e `RDS_USERNAME` e o secret `RDS_PASSWORD`, o mesmo que o `DB/infra` usa como senha master do RDS. O repo LAMBDA precisa ter o mesmo valor.
+- Lê a connection string no SSM Parameter Store (`/techchallenge-oficina/rds/management/connection-string`, criada pelo `DB/infra`) e mascara os valores no log. Ela usa o usuário `management` (e não o master `sa`), dono só do banco `oficina`, e termina com `Maximum Pool Size=5` ([ADR-030](../../docs/adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)).
+- O endpoint, descoberto pelo identifier do RDS (variable `RDS_INSTANCE_IDENTIFIER`, `techchallenge-oficina-postgres`), o usuário master e o secret `RDS_PASSWORD` servem só ao Job dos bancos. O `RDS_PASSWORD` é o mesmo que o `DB/infra` usa como senha master do RDS, e o repo LAMBDA precisa ter o mesmo valor.
 - Usa o secret `RESEND_API_KEY` para `ResendSettings__ApiKey`.
 - Lê a chave do usuário IAM da Management no SSM Parameter Store (`/techchallenge-oficina/sqs/management/access-key-id` e `/secret-access-key`), criada pelo `SQS/infra`, no passo "Adicionar a chave do usuário IAM da Management (SQS e DynamoDB) ao kubernetes/k8s/.env", e mascara os valores no log. Não há secret do GitHub para ela.
 
 O `k8s/.env` é ignorado pelo Git e nunca deve ser versionado; apenas o `.env.example` é versionado.
 
-Como o `kustomization.yaml` usa `disableNameSuffixHash: true`, o nome do Secret não muda quando o conteúdo muda, e o Deployment não reinicia sozinho. O mesmo vale para o ConfigMap: ele é lido via `envFrom` e não tem hash no nome. Por isso, o apply do Bootstrap e do Deploy sempre faz o rollout restart. Depois de trocar a chave do Resend fora do Git, rode o K8s Apply com `restart-pods = true`. Para trocar a senha do RDS, rode o Bootstrap, que aplica a senha nova no RDS (`DB/infra`) e depois os manifests, com restart.
+Como o `kustomization.yaml` usa `disableNameSuffixHash: true`, o nome do Secret não muda quando o conteúdo muda, e o Deployment não reinicia sozinho. O mesmo vale para o ConfigMap: ele é lido via `envFrom` e não tem hash no nome. Por isso, o apply do Bootstrap e do Deploy sempre faz o rollout restart. Depois de trocar a chave do Resend fora do Git, rode o K8s Apply com `restart-pods = true`. Para trocar a senha master do RDS (`RDS_PASSWORD`), rode o Bootstrap, que aplica a senha nova no RDS (`DB/infra`) antes de o Job dos bancos usá-la. Se o `DB/infra` gerar uma senha nova para o usuário `management`, o próximo apply (com restart) aplica a senha no banco, pelo Job, e leva a connection string nova à API.
 
 ## 6. Regras de HPA aplicadas
 Foi seguido o requisito informado, com a memória ajustada para o Datadog e o máximo dividido entre as quatro APIs do cluster:
@@ -147,6 +147,7 @@ Aplicado em [features/management-api/hpa.yml](features/management-api/hpa.yml).
 O node group tem 2 nodes `t3.small` fixos, com 11 pods por node (22 no total) e cerca de 1,4 GiB alocáveis em cada um.
 - Sem o Datadog, rodam 11 pods (1 de cada uma das quatro APIs e 7 do próprio Kubernetes). O Datadog soma 3 (um Agent por node e um Cluster Agent): **14 de 22** em regime.
 - No rollout restart de uma API, um pod a mais sobe por um momento: cerca de **15 de 22**.
+- Em cada apply desta pasta, o Job dos bancos (`oficina-db-init`, requests de 50m/32Mi) sobe um pod por alguns segundos, antes dos manifests. Ele é apagado antes do rollout restart da Management, então os dois não se somam. Sem espaço, o pod fica `Pending`, e o apply falha (o passo espera o Job por até 180 s).
 - Os requests de memória somam cerca de 1,8 GiB em regime, contra ~2,9 GiB alocáveis. Cada réplica extra de um HPA soma 128Mi: com as quatro APIs no máximo (2 + 2 + 2 + 2 réplicas), são **18 de 22** pods e cerca de 2,3 GiB.
 - No pior caso, um rollout com as quatro APIs no máximo sobe um pod a mais por API por um momento: **22 de 22**, no limite (cerca de 2,8 GiB). Cabe, mas apertado: com qualquer pod a mais, os extras ficam `Pending` até o rollout terminar.
 - Contingência: nodes `t3.medium` (`node_instance_type` da foundation). A troca **substitui o node group** e é disruptiva; faça só numa janela, ou num Destroy/Bootstrap.
@@ -189,19 +190,25 @@ Para validar os manifests sem acessar a AWS, a partir da raiz do monorepo:
 ```powershell
 Copy-Item kubernetes/k8s/.env.example kubernetes/k8s/.env
 kubectl kustomize kubernetes/k8s
+
+# Job dos bancos (DB/init), com os templates
+Copy-Item DB/init/.env.example DB/init/.env
+Copy-Item DB/init/servicos.txt.example DB/init/servicos.txt
+kubectl kustomize DB/init
 ```
 
-É a mesma verificação do check `validate-k8s` nos PRs. O `secretGenerator` exige o `k8s/.env`, então o template com placeholders basta. Também é possível usar `kubectl apply --dry-run=client --validate=false -k kubernetes/k8s`, mas ele consulta a API do cluster do contexto atual do kubeconfig.
+É a mesma verificação do check `validate-k8s` nos PRs. Os `secretGenerator` exigem o `k8s/.env`, o `DB/init/.env` e o `DB/init/servicos.txt`, então os templates com placeholders bastam. Também é possível usar `kubectl apply --dry-run=client --validate=false -k kubernetes/k8s`, mas ele consulta a API do cluster do contexto atual do kubeconfig.
 
 O build deve gerar:
 - Namespace `oficina`.
 - ConfigMap `management-api-config`.
 - Secret `oficina-api-secrets`, gerado a partir do `k8s/.env`.
 - Deployment (com os labels `tags.datadoghq.com/*`), Service (`NodePort`) e HPA `management-api`.
+- Do `DB/init`: Job `oficina-db-init`, ConfigMap `oficina-db-init-sql` e Secret `oficina-db-init`.
 
 ## 10. Finalização
 Antes de promover para ambientes compartilhados (qa/homolog/prod), recomenda-se:
 1. Trocar a tag `latest` por tags versionadas publicadas pelas pipelines (`build-push`), para ter deploys rastreáveis e rollback. Com elas, dá para adicionar o label `tags.datadoghq.com/version`.
-2. Manter a senha do RDS e a chave do Resend apenas nos secrets do GitHub (`RDS_PASSWORD`, `RESEND_API_KEY`), e a chave do usuário IAM da Management (SQS e DynamoDB) apenas no SSM.
+2. Manter a senha master do RDS e a chave do Resend apenas nos secrets do GitHub (`RDS_PASSWORD`, `RESEND_API_KEY`), e a senha do usuário `management` e a chave do usuário IAM da Management (SQS e DynamoDB) apenas no SSM.
 3. Revisar requests/limits de CPU e memória conforme a carga real. O node group tem 2 nodes `t3.small` fixos (min/desired/max 2/2/2), então o HPA pode criar pods que ficam `Pending` por falta de capacidade. Com o Datadog, a folga é menor (seção 6.1).
 4. Garantir que a foundation (API Gateway e NLB) e o `kubernetes/infra/addons` (Metrics Server e Datadog Agent) estejam aplicados antes do apply dos manifests.

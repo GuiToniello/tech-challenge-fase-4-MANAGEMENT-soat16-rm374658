@@ -3,7 +3,7 @@
 > Uma RFC (Request for Comments) é uma proposta escrita: apresenta um problema, compara as opções e recomenda uma, para que a decisão seja discutida antes de ser adotada. As RFCs e ADRs são numeradas em sequência única entre este monorepo e os repositórios [OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658), [BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658), [EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658) e [LAMBDA](https://github.com/GuiToniello/tech-challenge-fase-4-LAMBDA-soat16-rm374658). O índice está no [docs/arquitetura.md](../arquitetura.md#5-decisões-de-arquitetura-rfcs-e-adrs).
 
 - **Status**: Aceita
-- **Partes afetadas**: neste monorepo, `DB/` (instância do banco) e `server/` (tabelas e acesso aos dados); fora dele, o repo LAMBDA (consulta de clientes)
+- **Partes afetadas**: neste monorepo, `DB/` (instância do banco e, desde a ADR-030, os bancos e os usuários dos quatro serviços) e `server/` (tabelas e acesso aos dados); fora dele, o repo LAMBDA (consulta de clientes) e os repos OS-SERVICE, BILLING e EXECUTION (o banco de cada serviço, na mesma instância)
 - **Resultado**: PostgreSQL no Amazon RDS. A decisão está registrada na [ADR-017](../adr/ADR-017-PostgreSQL-no-Amazon-RDS-e-Modelo-de-Dados.md), junto com o diagrama ER
 
 ## 1. Resumo
@@ -50,19 +50,21 @@ Usar o **PostgreSQL no Amazon RDS**, com a configuração mais simples que atend
 - instância `db.t3.micro`, com 20 GiB de disco `gp3` criptografado;
 - uma zona de disponibilidade (single-AZ), sem backup automático e sem proteção contra exclusão, porque o ambiente é descartável;
 - sem acesso pela internet: o banco fica nas sub-redes privadas, e só os nós do EKS e a Lambda de consulta de clientes conectam na porta 5432;
-- o banco `oficina` nasce vazio, e as tabelas são criadas pelas migrations da Management API.
+- o banco `oficina` nasce vazio, e as tabelas são criadas pelas migrations da Management API. Desde a ADR-030, os bancos dos outros três serviços ficam na mesma instância e também nascem vazios: um Job no cluster cria o banco e o usuário de cada serviço, e as tabelas vêm das migrations de cada um.
 
 ## 6. Riscos e como reduzi-los
 
 | Risco | Como reduzir |
 |---|---|
-| Uma zona só e sem backup: um Destroy ou uma falha apagam os dados | Aceito num ambiente de estudo. Em produção: Multi-AZ, backup automático e proteção contra exclusão |
+| Uma zona só e sem backup: um Destroy ou uma falha apagam os dados. Desde a ADR-030, a instância é um ponto único de falha para os quatro serviços | Aceito num ambiente de estudo. Em produção: Multi-AZ, backup automático e proteção contra exclusão; com o plano pago, uma instância por serviço (ADR-030) |
 | Banco compartilhado com a Lambda buscar-cliente (repo LAMBDA), que lê a tabela `clientes`: uma mudança nessa tabela também afeta a Lambda | Migrations versionadas em `server/`, aplicadas quando a API sobe; ao mudar `clientes`, revisar a consulta da Lambda |
-| A versão do PostgreSQL não está fixada no Terraform: o RDS usa a versão padrão da AWS ao criar o banco, e o ambiente local usa a 17 | Fixar `engine_version` no [rds.tf](../../DB/infra/rds.tf) numa evolução |
-| A carga crescer além da instância | Trocar a classe da instância ou criar réplicas de leitura |
+| A versão do PostgreSQL não estava fixada no Terraform: o RDS usava a versão padrão da AWS ao criar o banco, e o ambiente local usa a 17 | Resolvido na ADR-030: o [rds.tf](../../DB/infra/rds.tf) fixa `engine_version = "17"` |
+| A carga crescer além da instância, que divide CPU, memória e conexões entre os quatro serviços desde a ADR-030 | Trocar a classe da instância ou criar réplicas de leitura. Cada usuário tem `CONNECTION LIMIT 20`, e cada pod, um pool de 5 conexões; com o plano pago, um serviço volta a ter instância própria (ADR-030) |
 
 ## 7. Resultado
 
 Aceita e implementada na pasta [DB/](../../DB/README.md) deste monorepo. A justificativa formal, o diagrama ER e a explicação dos relacionamentos estão na [ADR-017](../adr/ADR-017-PostgreSQL-no-Amazon-RDS-e-Modelo-de-Dados.md).
 
 **Atualização (fase 4):** o Amazon DynamoDB, rejeitado aqui como banco principal, passou a ser usado nos quatro serviços, cada um com a própria tabela, para o histórico de movimentações de estoque (Management), o histórico dos eventos de pagamento (Billing), o histórico da saga (OS Service) e a linha do tempo da produção (Execução e Produção): dados que só recebem gravações novas, lidos por uma chave (o insumo, na Management, e a OS, nos outros três), sem relacionamentos e que podem expirar. O PostgreSQL continua sendo o banco de cada serviço e a fonte da verdade ([ADR-027](../adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md), neste monorepo, [ADR-024](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-024-Historico-de-Pagamentos-no-DynamoDB.md), repo BILLING, [ADR-025](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-025-Linha-do-Tempo-da-Producao-no-DynamoDB.md), repo EXECUTION, e [ADR-026](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md), repo OS-SERVICE).
+
+**Atualização (ADR-030):** a escolha do PostgreSQL no Amazon RDS não muda. O free plan da AWS recusou a terceira instância RDS do projeto (`InstanceQuotaExceeded`), e os quatro serviços passaram a usar uma só instância `db.t3.micro`, criada pelo `DB/` deste monorepo, com um banco e um usuário Postgres dono por serviço. O isolamento entre os serviços continua: o Postgres recusa a conexão de um serviço ao banco de outro ([ADR-030](../adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)).

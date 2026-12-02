@@ -41,7 +41,7 @@ Os diagramas usam [Mermaid](https://mermaid.js.org/), que o GitHub desenha sozin
 | Kubernetes (EKS) | Sistema que roda as APIs em containers e as reinicia se caírem. O Amazon EKS é o Kubernetes gerenciado pela AWS |
 | Pod | Uma cópia de uma API rodando no Kubernetes |
 | HPA | Regra do Kubernetes que cria ou remove pods de uma API conforme o uso de CPU e memória |
-| RDS (PostgreSQL) | Banco de dados relacional (organizado em tabelas), gerenciado pela AWS. Cada API tem o seu |
+| RDS (PostgreSQL) | Banco de dados relacional (organizado em tabelas), gerenciado pela AWS. Uma instância só guarda os bancos das quatro APIs, um para cada uma, e cada API só acessa o seu |
 | DynamoDB | Banco NoSQL (chave-valor) da AWS, sem servidor e cobrado por uso. Os quatro serviços o usam, cada um com a própria tabela: o histórico de movimentações de estoque (Management), o histórico de pagamentos (Billing), o histórico da saga (OS Service) e a linha do tempo da produção (Execução e Produção) |
 | Auth0 | Serviço externo que guarda os usuários (e-mail e senha) e emite os JWTs |
 | Datadog | Serviço externo de monitoramento: recebe logs, métricas e traces, mostra painéis e envia alertas |
@@ -79,10 +79,12 @@ flowchart LR
         BIL[Billing .NET<br/>billing-api<br/>HPA: 1 a 2 pods]
         EXE[Execucao e Producao .NET<br/>execution-api<br/>HPA: 1 a 2 pods]
       end
-      DB[(PostgreSQL<br/>Amazon RDS<br/>oficina)]
-      DBOS[(PostgreSQL<br/>Amazon RDS<br/>oficina_os)]
-      DBB[(PostgreSQL<br/>Amazon RDS<br/>oficina_billing)]
-      DBE[(PostgreSQL<br/>Amazon RDS<br/>oficina_execution)]
+      subgraph RDS[Amazon RDS - instancia techchallenge-oficina-postgres]
+        DB[(PostgreSQL<br/>oficina)]
+        DBOS[(PostgreSQL<br/>oficina_os)]
+        DBB[(PostgreSQL<br/>oficina_billing)]
+        DBE[(PostgreSQL<br/>oficina_execution)]
+      end
     end
   end
 
@@ -132,7 +134,7 @@ flowchart LR
   EXE -.->|logs, metricas e traces| Datadog
 ```
 
-Como ler: a seta cheia é uma chamada ou uma mensagem; a tracejada é o envio dos dados de monitoramento. As setas das filas são assíncronas: quem publica não espera os outros serviços processarem o evento. Cada serviço publica o mesmo evento nas filas dos serviços que consomem algum evento dele (*fan-out* no publicador): a Management e o OS Service, nas filas dos outros três; o Billing, nas do OS Service e da Management; o Execução e Produção, só na do OS Service. Quem não trata aquele tipo de evento o ignora.
+Como ler: a seta cheia é uma chamada ou uma mensagem; a tracejada é o envio dos dados de monitoramento. As setas das filas são assíncronas: quem publica não espera os outros serviços processarem o evento. Cada serviço publica o mesmo evento nas filas dos serviços que consomem algum evento dele (*fan-out* no publicador): a Management e o OS Service, nas filas dos outros três; o Billing, nas do OS Service e da Management; o Execução e Produção, só na do OS Service. Quem não trata aquele tipo de evento o ignora. Os quatro bancos PostgreSQL ficam na mesma instância RDS, cada um com o próprio usuário, e o Postgres recusa a conexão de um serviço ao banco de outro ([ADR-030](./adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)).
 
 ### 2.1. As peças do diagrama
 
@@ -145,13 +147,13 @@ Como ler: a seta cheia é uma chamada ou uma mensagem; a tracejada é o envio do
 | Billing (.NET) no EKS | Orçamento (gerar, enviar por e-mail, aprovar e recusar) e pagamento pelo Mercado Pago (link do Checkout Pro, consulta e webhook). Guarda os dados de cada OS recebidos da Management no evento `OrdemServicoValidada`. O HPA ajusta de 1 a 2 pods | Repo BILLING (código, banco e manifests). As rotas `/billing` e do webhook e o NLB ficam em `kubernetes/` deste monorepo |
 | Execução e Produção (.NET) no EKS | Fila de produção da oficina, início do diagnóstico e início e finalização da execução. Conhece a OS pelo `OrdemServicoValidada` (Management) e guarda uma cópia do status, atualizada pelo `OrdemServicoStatusAlterado` (OS Service). Não muda o status: avisa o OS Service pelos eventos `DiagnosticoIniciado` e `ExecucaoFinalizada`. O HPA ajusta de 1 a 2 pods | Repo EXECUTION (código, banco e manifests). A rota `/execution` e o NLB ficam em `kubernetes/` deste monorepo |
 | Filas Amazon SQS FIFO | Uma fila de entrada por serviço, cada uma com a sua DLQ. Levam os eventos da saga entre as quatro APIs | `SQS/` |
-| PostgreSQL da Management (Amazon RDS) | Banco da Management API, também lido pela Lambda `buscar-cliente` (repo LAMBDA). Sem acesso pela internet | `DB/` |
+| PostgreSQL da Management (Amazon RDS) | Banco da Management API (`oficina`, usuário `management`), também lido pela Lambda `buscar-cliente` (repo LAMBDA). Fica na instância RDS `techchallenge-oficina-postgres`, que também guarda os bancos dos outros três serviços ([ADR-030](./adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md)). Sem acesso pela internet | `DB/` |
 | DynamoDB da Management | Tabela `techchallenge-oficina-management-estoque-historico`: histórico complementar das movimentações de estoque de cada insumo (cadastro, ajuste e débito do pagamento aprovado, com o saldo antes e depois), que expira em 180 dias. O PostgreSQL da Management continua sendo a fonte da verdade do saldo. Só a Management a acessa ([ADR-027](./adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md)) | `DB/` (a tabela) e `SQS/` (a permissão, no usuário IAM da Management) |
-| PostgreSQL do OS Service (Amazon RDS) | Banco do OS Service (`oficina_os`), na mesma rede. Só o OS Service o acessa | Repo OS-SERVICE |
+| PostgreSQL do OS Service (Amazon RDS) | Banco do OS Service (`oficina_os`), na mesma instância RDS. Só o OS Service o acessa: o usuário dele (`os_service`) é o dono do banco, e o Postgres recusa os outros usuários | `DB/` (instância, banco e usuário) e repo OS-SERVICE (tabelas, pelas migrations) |
 | DynamoDB do OS Service | Tabela `techchallenge-oficina-os-saga-historico`: histórico complementar da saga de cada OS (o que o OS Service fez com cada evento consumido: processado, com o status antes e depois, ou ignorado, com o motivo), que expira em 180 dias. O PostgreSQL do OS Service continua sendo a fonte da verdade. Só o OS Service a acessa ([ADR-026](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/docs/adr/ADR-026-Historico-da-Saga-no-DynamoDB.md)) | Repo OS-SERVICE |
-| PostgreSQL do Billing (Amazon RDS) | Banco do Billing (`oficina_billing`), na mesma rede. Só o Billing o acessa | Repo BILLING |
+| PostgreSQL do Billing (Amazon RDS) | Banco do Billing (`oficina_billing`), na mesma instância RDS. Só o Billing o acessa: o usuário dele (`billing`) é o dono do banco, e o Postgres recusa os outros usuários | `DB/` (instância, banco e usuário) e repo BILLING (tabelas, pelas migrations) |
 | DynamoDB do Billing | Tabela `techchallenge-oficina-billing-pagamentos-historico`: histórico complementar dos eventos de pagamento de cada OS, que expira em 180 dias. O PostgreSQL do Billing continua sendo a fonte da verdade. Só o Billing a acessa ([ADR-024](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/docs/adr/ADR-024-Historico-de-Pagamentos-no-DynamoDB.md)) | Repo BILLING |
-| PostgreSQL do Execução e Produção (Amazon RDS) | Banco do Execução e Produção (`oficina_execution`), na mesma rede. Só o Execução e Produção o acessa | Repo EXECUTION |
+| PostgreSQL do Execução e Produção (Amazon RDS) | Banco do Execução e Produção (`oficina_execution`), na mesma instância RDS. Só o Execução e Produção o acessa: o usuário dele (`execution`) é o dono do banco, e o Postgres recusa os outros usuários | `DB/` (instância, banco e usuário) e repo EXECUTION (tabelas, pelas migrations) |
 | DynamoDB do Execução e Produção | Tabela `techchallenge-oficina-execution-producao-historico`: linha do tempo complementar da produção de cada OS (diagnóstico, entrada na fila, início e fim da execução), que expira em 180 dias. O PostgreSQL do Execução e Produção continua sendo a fonte da verdade. Só o Execução e Produção a acessa ([ADR-025](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/docs/adr/ADR-025-Linha-do-Tempo-da-Producao-no-DynamoDB.md)) | Repo EXECUTION |
 | Auth0 | Guarda os usuários e emite e assina os JWTs | Externo (configurado no repo LAMBDA) |
 | Resend | Envia o orçamento (Billing) e, se ligado, o e-mail de mudança de status (Management) | Externo |
@@ -161,7 +163,7 @@ Como ler: a seta cheia é uma chamada ou uma mensagem; a tracejada é o envio do
 Detalhes que o diagrama esconde:
 - **Rede:** entre o API Gateway e as APIs há um VPC Link e um balanceador interno (NLB), e os bancos ficam numa sub-rede sem internet. Os pods das quatro APIs chegam ao SQS e ao DynamoDB pela saída das sub-redes públicas, como chegam ao ECR. Veja o [kubernetes/infra/ESTRUTURA.md](../kubernetes/infra/ESTRUTURA.md).
 - **Kubernetes:** Deployment, Service, ConfigMap, Secret e HPA da Management API estão no [kubernetes/k8s/README.md](../kubernetes/k8s/README.md); os do OS Service, no repo OS-SERVICE (namespace `os-service`), os do Billing, no repo BILLING (namespace `billing`), e os do Execução e Produção, no repo EXECUTION (namespace `execution`).
-- **Filas e credenciais:** cada serviço acessa o SQS com um usuário IAM próprio, cuja chave fica no SSM Parameter Store e vai para o Secret dos pods. Cada usuário também recebe a permissão só na própria tabela DynamoDB: o da Management, do `SQS/` deste monorepo, junto do usuário; os do Billing, do OS Service e do Execução e Produção, do repositório de cada um. Veja o [SQS/README.md](../SQS/README.md).
+- **Filas e credenciais:** cada serviço acessa o SQS com um usuário IAM próprio, cuja chave fica no SSM Parameter Store e vai para o Secret dos pods. Cada usuário também recebe a permissão só na própria tabela DynamoDB: o da Management, do `SQS/` deste monorepo, junto do usuário; os do Billing, do OS Service e do Execução e Produção, do repositório de cada um. Veja o [SQS/README.md](../SQS/README.md). A connection string de cada serviço, com o usuário Postgres dele, também fica no SSM, publicada pelo `DB/` deste monorepo.
 - **Monitoramento:** o Datadog Agent roda dentro do cluster e envia os dados ao Datadog. Veja [observabilidade.md](./observabilidade.md) e o [kubernetes/infra/DATADOG.md](../kubernetes/infra/DATADOG.md).
 - **Entrega de versões (CI/CD):** cada repositório tem as próprias pipelines. Para subir: Bootstrap deste monorepo → Bootstrap do OS-SERVICE → Bootstrap do EXECUTION (o OS Service precisa consumir os eventos novos antes de o Execução e Produção publicá-los), com o do BILLING a qualquer momento depois deste monorepo → Deploy do LAMBDA. Para derrubar: Destroy do LAMBDA, do OS-SERVICE, do BILLING e do EXECUTION → Destroy deste monorepo. Veja as pipelines [deste monorepo](../.github/workflows/README.md), do [OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658/blob/main/.github/workflows/README.md), do [BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658/blob/main/.github/workflows/README.md), do [EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658/blob/main/.github/workflows/README.md) e do [LAMBDA](https://github.com/GuiToniello/tech-challenge-fase-4-LAMBDA-soat16-rm374658#9-pipelines-github-actions).
 
@@ -361,7 +363,7 @@ As decisões ficam registradas em dois tipos de documento:
 - **RFC (Request for Comments):** proposta escrita que apresenta um problema, compara as opções e recomenda uma. Serve para discutir antes de decidir.
 - **ADR (Architecture Decision Record):** registro de uma decisão tomada, com o contexto, as consequências e as alternativas rejeitadas. Explica "por que é assim".
 
-As RFCs e ADRs deste monorepo, inclusive a ADR-027, a ADR-028 e a ADR-029, ficam em `docs/rfc/` e `docs/adr/`. A ADR-019 e a ADR-026, do OS Service, ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, do Billing, no repo BILLING, a ADR-023 e a ADR-025, do Execução e Produção, no repo EXECUTION, e a RFC-003, de autenticação, no repo LAMBDA. A numeração é compartilhada entre os cinco repositórios.
+As RFCs e ADRs deste monorepo, inclusive a ADR-027, a ADR-028, a ADR-029 e a ADR-030, ficam em `docs/rfc/` e `docs/adr/`. A ADR-019 e a ADR-026, do OS Service, ficam no repo OS-SERVICE, a ADR-021, a ADR-022 e a ADR-024, do Billing, no repo BILLING, a ADR-023 e a ADR-025, do Execução e Produção, no repo EXECUTION, e a RFC-003, de autenticação, no repo LAMBDA. A numeração é compartilhada entre os cinco repositórios.
 
 ### 5.1. RFCs
 
@@ -376,7 +378,7 @@ As RFCs e ADRs deste monorepo, inclusive a ADR-027, a ADR-028 e a ADR-029, ficam
 
 | ADR | Assunto | Repositório |
 |---|---|---|
-| ADR-001 a ADR-014 | Organização do código, persistência, e-mail, estoque, tratamento de erros e observabilidade. Índice em [docs/adr/INDICE.md](./adr/INDICE.md). A ADR-004, a ADR-011, a ADR-012 e a ADR-014 foram atualizadas na fase 4 | Este monorepo |
+| ADR-001 a ADR-014 | Organização do código, persistência, e-mail, estoque, tratamento de erros e observabilidade. Índice em [docs/adr/INDICE.md](./adr/INDICE.md). A ADR-004, a ADR-009, a ADR-011, a ADR-012 e a ADR-014 foram atualizadas na fase 4 | Este monorepo |
 | [ADR-015](./adr/ADR-015-Comunicacao-Sincrona-via-API-Gateway.md) | Padrão de comunicação dos clientes com as APIs: síncrono (HTTP/REST) via API Gateway, sem chamadas HTTP entre as APIs | Este monorepo |
 | [ADR-016](./adr/ADR-016-Escalabilidade-com-HPA.md) | Escalabilidade das APIs com HPA, de 1 a 2 pods cada | Este monorepo |
 | [ADR-017](./adr/ADR-017-PostgreSQL-no-Amazon-RDS-e-Modelo-de-Dados.md) | Banco PostgreSQL no Amazon RDS: justificativa formal, diagrama ER e relacionamentos do banco da Management | Este monorepo |
@@ -392,3 +394,4 @@ As RFCs e ADRs deste monorepo, inclusive a ADR-027, a ADR-028 e a ADR-029, ficam
 | [ADR-027](./adr/ADR-027-Historico-de-Movimentacoes-de-Estoque-no-DynamoDB.md) | Histórico de movimentações de estoque da Management no Amazon DynamoDB (NoSQL): o cadastro, o ajuste e o débito de cada insumo, complementar e descartável, no mesmo padrão da ADR-024, da ADR-025 e da ADR-026; o saldo no PostgreSQL continua sendo a fonte da verdade | Este monorepo |
 | [ADR-028](./adr/ADR-028-Saga-Coreografada-em-vez-de-Orquestrada.md) | Saga coreografada em vez de orquestrada: sem um coordenador central, que seria gargalo e ponto único de falha. O fluxo completo está documentado em [docs/saga/](./saga/visao-geral-saga.md) | Este monorepo |
 | [ADR-029](./adr/ADR-029-Testes-BDD-com-Reqnroll.md) | Testes BDD com Reqnroll: um fluxo de cada um dos quatro serviços em Gherkin (pt-BR), executado no projeto de testes de integração e no CI, sem mudar a pipeline | Este monorepo |
+| [ADR-030](./adr/ADR-030-Instancia-RDS-Unica-com-Banco-por-Servico.md) | Instância RDS única com banco por serviço: o free plan da AWS recusou a terceira instância, e os quatro serviços passam a usar uma só, com um banco e um usuário Postgres dono por serviço, a senha no SSM e o acesso ao banco de outro serviço negado pelo Postgres | Este monorepo |

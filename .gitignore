@@ -74,3 +74,7 @@ server/TestResults
 crash.log
 
 # Kustomize: kubernetes/k8s/.env (Secret gerado localmente/no CI) já é coberto pela regra ".env" acima
+
+# Job dos bancos (DB/init): senhas dos usuários dos serviços, geradas no CI a partir do SSM (o DB/init/.env
+# também é coberto pela regra ".env")
+DB/init/servicos.txt

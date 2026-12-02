@@ -1,9 +1,11 @@
 name: Destroy
-# Destrutivo: exige confirmação por input e aprovação no Environment "destroy". Os dados do RDS e o histórico de
-# movimentações de estoque na tabela DynamoDB são perdidos.
+# Destrutivo: exige confirmação por input e aprovação no Environment "destroy". Os dados do RDS (os bancos dos quatro
+# serviços, que ficam na instância única daqui, ADR-030) e o histórico de movimentações de estoque na tabela DynamoDB
+# são perdidos.
 # Antes, rode o Destroy do repo LAMBDA (a Lambda buscar-cliente fica nas subnets privadas e tem uma regra no SG do RDS)
-# e os dos repos OS-SERVICE, BILLING e EXECUTION (o RDS de cada um fica nas subnets privadas e o SG dele referencia o SG
-# dos nodes). Os jobs *-check abaixo barram o Destroy enquanto algum deles estiver de pé.
+# e os dos repos OS-SERVICE, BILLING e EXECUTION (o banco de cada um fica na instância RDS daqui, e a política IAM da
+# tabela DynamoDB de cada um fica no usuário IAM que o SQS/infra daqui cria). Os jobs *-check abaixo barram o Destroy
+# enquanto algum deles estiver de pé.
 # Ordem entre os repos: LAMBDA, OS-SERVICE, BILLING e EXECUTION (em qualquer ordem) → este.
 # Ordem: RDS e tabela DynamoDB (DB/infra) → addons → foundation (EKS, API Gateway, NLB e VPC). O SQS (SQS/infra,
 # com a política DynamoDB da Management) sai em paralelo.
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: 'Digite "destroy" para confirmar a remoção do RDS, da tabela DynamoDB, do EKS, dos addons, dos recursos do Datadog, das filas SQS e da VPC'
+        description: 'Digite "destroy" para confirmar a remoção do RDS (com os bancos dos quatro serviços), da tabela DynamoDB, do EKS, dos addons, dos recursos do Datadog, das filas SQS e da VPC'
         required: true
         type: string
 
@@ -49,8 +51,9 @@ jobs:
             exit 1
           fi
 
-  # RDS e SG do repo OS-SERVICE: o RDS fica nas subnets privadas e o SG referencia o SG dos nodes,
-  # o que impediria o destroy da VPC e do SG dos nodes
+  # Repo OS-SERVICE: o DB/infra dele cria só a tabela DynamoDB e a política IAM dela (ADR-030). Enquanto a tabela
+  # existir, o serviço está de pé, usa o banco oficina_os da instância RDS daqui e tem a política pendurada no
+  # usuário IAM que o SQS/infra daqui destrói
   os-service-check:
     if: inputs.confirm == 'destroy' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -61,16 +64,16 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Verificar se o RDS do repo OS-SERVICE já foi destruído
+      - name: Verificar se o repo OS-SERVICE já foi destruído
         run: |
-          rds=$(aws rds describe-db-instances --query "length(DBInstances[?DBInstanceIdentifier=='techchallenge-oficina-os-postgres'])" --output text)
-          sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=techchallenge-oficina-os-rds-sg --query 'length(SecurityGroups)' --output text)
-          if [ "$rds" != "0" ] || [ "$sg" != "0" ]; then
-            echo "::error::O RDS techchallenge-oficina-os-postgres ou o SG techchallenge-oficina-os-rds-sg (repo OS-SERVICE) ainda existe. Rode o Destroy do repo OS-SERVICE antes."
+          tabela=techchallenge-oficina-os-saga-historico
+          n=$(aws dynamodb list-tables --query "length(TableNames[?@=='$tabela'])" --output text)
+          if [ "$n" != "0" ]; then
+            echo "::error::A tabela DynamoDB $tabela (repo OS-SERVICE) ainda existe. Rode o Destroy do repo OS-SERVICE antes."
             exit 1
           fi
 
-  # RDS e SG do repo BILLING: mesmo motivo do os-service-check (subnets privadas e SG que referencia o SG dos nodes)
+  # Repo BILLING: mesmo motivo do os-service-check (banco oficina_billing e política no usuário IAM daqui)
   billing-check:
     if: inputs.confirm == 'destroy' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -81,16 +84,16 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Verificar se o RDS do repo BILLING já foi destruído
+      - name: Verificar se o repo BILLING já foi destruído
         run: |
-          rds=$(aws rds describe-db-instances --query "length(DBInstances[?DBInstanceIdentifier=='techchallenge-oficina-billing-postgres'])" --output text)
-          sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=techchallenge-oficina-billing-rds-sg --query 'length(SecurityGroups)' --output text)
-          if [ "$rds" != "0" ] || [ "$sg" != "0" ]; then
-            echo "::error::O RDS techchallenge-oficina-billing-postgres ou o SG techchallenge-oficina-billing-rds-sg (repo BILLING) ainda existe. Rode o Destroy do repo BILLING antes."
+          tabela=techchallenge-oficina-billing-pagamentos-historico
+          n=$(aws dynamodb list-tables --query "length(TableNames[?@=='$tabela'])" --output text)
+          if [ "$n" != "0" ]; then
+            echo "::error::A tabela DynamoDB $tabela (repo BILLING) ainda existe. Rode o Destroy do repo BILLING antes."
             exit 1
           fi
 
-  # RDS e SG do repo EXECUTION: mesmo motivo do os-service-check (subnets privadas e SG que referencia o SG dos nodes)
+  # Repo EXECUTION: mesmo motivo do os-service-check (banco oficina_execution e política no usuário IAM daqui)
   execution-check:
     if: inputs.confirm == 'destroy' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -101,12 +104,12 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Verificar se o RDS do repo EXECUTION já foi destruído
+      - name: Verificar se o repo EXECUTION já foi destruído
         run: |
-          rds=$(aws rds describe-db-instances --query "length(DBInstances[?DBInstanceIdentifier=='techchallenge-oficina-execution-postgres'])" --output text)
-          sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=techchallenge-oficina-execution-rds-sg --query 'length(SecurityGroups)' --output text)
-          if [ "$rds" != "0" ] || [ "$sg" != "0" ]; then
-            echo "::error::O RDS techchallenge-oficina-execution-postgres ou o SG techchallenge-oficina-execution-rds-sg (repo EXECUTION) ainda existe. Rode o Destroy do repo EXECUTION antes."
+          tabela=techchallenge-oficina-execution-producao-historico
+          n=$(aws dynamodb list-tables --query "length(TableNames[?@=='$tabela'])" --output text)
+          if [ "$n" != "0" ]; then
+            echo "::error::A tabela DynamoDB $tabela (repo EXECUTION) ainda existe. Rode o Destroy do repo EXECUTION antes."
             exit 1
           fi
 
@@ -128,7 +131,8 @@ jobs:
     secrets: inherit
 
   # O RDS sai primeiro: ele usa as subnets privadas e o SG dos nodes, e o DB/infra lê a VPC pelo cluster EKS.
-  # A tabela DynamoDB do histórico de estoque sai junto (o histórico é perdido)
+  # Saem junto os bancos dos quatro serviços, os parâmetros SSM com as senhas deles e a tabela DynamoDB do
+  # histórico de estoque (os dados são perdidos)
   terraform-destroy-db:
     needs: gate
     uses: ./.github/workflows/_terraform.yml

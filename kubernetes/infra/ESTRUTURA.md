@@ -6,7 +6,7 @@ Provisionar a rede e o Amazon EKS onde rodam a Management API, o OS Service (rep
 
 O Terraform gerencia a infraestrutura AWS, inclusive o API Gateway (state `foundation`), e, num state separado (`addons`), instala o Metrics Server e o Datadog Agent via Helm e cria os recursos do Datadog (módulo local `addons/modules/datadog/`). Os manifests da Management API ([k8s/](../k8s/kustomization.yaml)) são aplicados pelo GitHub Actions com `kubectl apply -k kubernetes/k8s` (seção [Aplicação dos manifests](#aplicação-dos-manifests)); os do OS Service, os do Billing e os do Execução e Produção, pelas pipelines dos repos OS-SERVICE, BILLING e EXECUTION.
 
-O banco de dados (RDS PostgreSQL) e a tabela DynamoDB do histórico de movimentações de estoque não são criados aqui: ficam na pasta [DB/](../../DB/README.md) do monorepo, e os do OS Service, do Billing e do Execução e Produção, nos repos OS-SERVICE, BILLING e EXECUTION. As filas SQS ficam na pasta [SQS/](../../SQS/README.md). O build da imagem (a partir de `server/`) e o push para o ECR ficam nas pipelines da raiz ([.github/workflows/README.md](../../.github/workflows/README.md)).
+O banco de dados (RDS PostgreSQL, uma instância com os bancos dos quatro serviços) e a tabela DynamoDB do histórico de movimentações de estoque não são criados aqui: ficam na pasta [DB/](../../DB/README.md) do monorepo. As tabelas DynamoDB do OS Service, do Billing e do Execução e Produção ficam nos repos OS-SERVICE, BILLING e EXECUTION. As filas SQS ficam na pasta [SQS/](../../SQS/README.md). O build da imagem (a partir de `server/`) e o push para o ECR ficam nas pipelines da raiz ([.github/workflows/README.md](../../.github/workflows/README.md)).
 
 ## Decisões consolidadas
 
@@ -29,7 +29,7 @@ O banco de dados (RDS PostgreSQL) e a tabela DynamoDB do histórico de movimenta
 Antes do primeiro Bootstrap, devem existir:
 
 1. Bucket S3 `terraform-state-soat16`, em `us-east-1`, com versionamento, criptografia, bloqueio público e leitura/escrita nas keys `techchallenge-oficina/fase-4/*` (`arn:aws:s3:::terraform-state-soat16/techchallenge-oficina/fase-4/*`) para o usuário `terraform`.
-2. Usuário IAM `terraform`, cujas access keys vão para os secrets do GitHub. Precisa de permissões para criar a foundation (VPC, IAM, EKS, API Gateway, NLB e o attachment dos target groups ao Auto Scaling Group; lista no [README da pasta](../README.md#3-pré-requisitos-manuais-uma-vez)), consultar o usuário `cluster_admin`, criar Access Entries no EKS e, no apply dos manifests, executar `eks:DescribeCluster`, `rds:DescribeDBInstances` e `ssm:GetParameter` (chave do usuário IAM da Management, que acessa o SQS e o DynamoDB).
+2. Usuário IAM `terraform`, cujas access keys vão para os secrets do GitHub. Precisa de permissões para criar a foundation (VPC, IAM, EKS, API Gateway, NLB e o attachment dos target groups ao Auto Scaling Group; lista no [README da pasta](../README.md#3-pré-requisitos-manuais-uma-vez)), consultar o usuário `cluster_admin`, criar Access Entries no EKS e, no apply dos manifests, executar `eks:DescribeCluster`, `rds:DescribeDBInstances` e `ssm:GetParameter` (em `/techchallenge-oficina/sqs/*`, a chave do usuário IAM da Management, que acessa o SQS e o DynamoDB, e em `/techchallenge-oficina/rds/*`, os bancos dos quatro serviços) e, nos checks do Destroy, `dynamodb:ListTables`.
 3. Usuário IAM `cluster_admin`. **Obrigatório**: a foundation o consulta por data source, e o `plan` falha se ele não existir.
 4. Secrets, Variables e o Environment `destroy` no GitHub, descritos em [.github/workflows/README.md](../../.github/workflows/README.md).
 5. Conta Datadog (trial de 14 dias), com a API Key e a Application Key nos secrets do GitHub, exceto com `DD_ENABLED=false` ([DATADOG.md](DATADOG.md#2-configuração)).
@@ -64,8 +64,8 @@ VPC 10.0.0.0/16 (tag Project = techchallenge-oficina)
   Subnets públicas techchallenge-oficina-public-{1,2}   (10.0.0.0/20, 10.0.16.0/20)
     -> EKS e nodes; rota 0.0.0.0/0 pelo Internet Gateway
   Subnets privadas techchallenge-oficina-private-{1,2}  (10.0.128.0/20, 10.0.144.0/20)
-    -> RDS (DB/infra), RDS do OS Service (repo OS-SERVICE), RDS do Billing (repo BILLING), RDS do Execução e Produção (repo EXECUTION),
-       VPC Link e NLB interno; sem NAT e sem rota para a Internet
+    -> RDS (DB/infra: instância única, com os bancos dos quatro serviços), VPC Link e NLB interno;
+       sem NAT e sem rota para a Internet
 ```
 
 Não há NAT Gateway. Os nodes usam saída pelas subnets públicas para acessar ECR e demais serviços AWS, inclusive as filas SQS e as tabelas DynamoDB das quatro APIs (o DynamoDB fica fora da VPC, e não há VPC endpoint). Pela mesma saída, o Datadog Agent (namespace `datadog`) envia ao Datadog as métricas, os logs e os traces. No sentido inverso, os synthetics do Datadog chamam `GET /management/health`, `GET /os/health`, `GET /billing/health` e `GET /execution/health` pelo API Gateway, como qualquer cliente externo.
@@ -78,7 +78,7 @@ Não há NAT Gateway. Os nodes usam saída pelas subnets públicas para acessar 
 | `techchallenge-oficina-nodes-sg` | Entrada total entre os próprios nodes e a partir do SG do cluster; entrada TCP `30000-32767` (NodePorts) só a partir da VPC (`10.0.0.0/16`), para o NLB; saída liberada |
 | `techchallenge-oficina-vpc-link-sg` | SG do VPC Link do API Gateway; sem entrada, saída liberada |
 
-O launch template anexa aos nodes o SG do cluster, o `techchallenge-oficina-nodes-sg` e o SG gerenciado pelo EKS. Os SGs dos bancos não são criados aqui. O `DB/infra` cria o próprio SG (`techchallenge-oficina-rds-sg`), com entrada `5432` a partir do `techchallenge-oficina-nodes-sg`, e o repo LAMBDA adiciona a própria regra nesse SG. Os repos OS-SERVICE, BILLING e EXECUTION criam o SG do banco de cada um (`techchallenge-oficina-os-rds-sg`, `techchallenge-oficina-billing-rds-sg` e `techchallenge-oficina-execution-rds-sg`), também com entrada `5432` a partir do SG dos nodes.
+O launch template anexa aos nodes o SG do cluster, o `techchallenge-oficina-nodes-sg` e o SG gerenciado pelo EKS. O SG do banco não é criado aqui. O `DB/infra` cria o SG da instância RDS (`techchallenge-oficina-rds-sg`), com entrada `5432` a partir do `techchallenge-oficina-nodes-sg`, e o repo LAMBDA adiciona a própria regra nesse SG. Os pods dos quatro serviços chegam ao banco por essa regra do SG dos nodes; os repos OS-SERVICE, BILLING e EXECUTION não criam mais SG de banco (ADR-030).
 
 As regras garantem:
 
@@ -138,7 +138,7 @@ No CI, as chaves e as opções do Datadog chegam por `TF_VAR_datadog_*`, a parti
 
 ## Contrato com o DB (`DB/infra`)
 
-O [`DB/infra`](../../DB/README.md) encontra a rede pelo cluster EKS e por nome ([data.tf](../../DB/infra/data.tf)), sem ler o state da foundation. Os `DB/infra` dos repos OS-SERVICE, BILLING e EXECUTION fazem o mesmo. Estes nomes **não podem mudar**:
+O [`DB/infra`](../../DB/README.md) encontra a rede pelo cluster EKS e por nome ([data.tf](../../DB/infra/data.tf)), sem ler o state da foundation. Os `DB/infra` dos repos OS-SERVICE, BILLING e EXECUTION não usam mais a rede: criam só a tabela DynamoDB e a política IAM dela (ADR-030). Estes nomes **não podem mudar**:
 
 | O que | Valor |
 |---|---|
@@ -146,47 +146,47 @@ O [`DB/infra`](../../DB/README.md) encontra a rede pelo cluster EKS e por nome (
 | Subnets privadas | `Name = techchallenge-oficina-private-1` e `techchallenge-oficina-private-2`, em AZs diferentes. O `DB/infra` filtra `techchallenge-oficina-private-*` na VPC do cluster |
 | SG dos nodes | `techchallenge-oficina-nodes-sg`, anexado aos nodes pelo launch template |
 
-Alterar `project_name`, `cluster_name` ou o nome/descrição do SG dos nodes recria esses recursos e quebra os quatro `DB/infra`. No sentido inverso, o apply dos manifests consome do DB o identifier do RDS `techchallenge-oficina-postgres`, para descobrir o endpoint.
+Alterar `project_name`, `cluster_name` ou o nome/descrição do SG dos nodes recria esses recursos e quebra o `DB/infra`. No sentido inverso, o apply dos manifests consome do DB o identifier do RDS `techchallenge-oficina-postgres`, para descobrir o endpoint e o usuário master (Job dos bancos), e os parâmetros SSM `/techchallenge-oficina/rds/*`, com o banco e o usuário de cada serviço.
 
 ## Contrato com o repo OS-SERVICE
 
-O [repo OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658) não aplica nada desta pasta: ele usa o que a foundation e o addons criam e cria só o próprio RDS e os próprios manifests.
+O [repo OS-SERVICE](https://github.com/GuiToniello/tech-challenge-fase-4-OS-SERVICE-soat16-rm374658) não aplica nada desta pasta: ele usa o que a foundation e o addons criam e cria só a própria tabela DynamoDB (com a política IAM dela) e os próprios manifests.
 
 | O que | Valor | Uso |
 |---|---|---|
 | Rota e NodePort | Prefixo `os` e porta `30081` em `local.api_node_ports`; target group `techchallenge-oficina-os` | O Service `os-service-api` do OS-SERVICE usa `nodePort: 30081` |
 | Namespace e serviço | Namespace `os-service`, Deployment e Service `os-service-api` | APM (Single Step Instrumentation), `http_check` em `http://os-service-api.os-service.svc.cluster.local/health/ready` e synthetic em `GET /os/health` |
-| Rede | Cluster `techchallenge-oficina-eks`, subnets `techchallenge-oficina-private-*` e SG `techchallenge-oficina-nodes-sg` | O `DB/infra` do OS-SERVICE cria o RDS `techchallenge-oficina-os-postgres` e o SG `techchallenge-oficina-os-rds-sg` nesta rede |
-| Destroy | RDS `techchallenge-oficina-os-postgres` e SG `techchallenge-oficina-os-rds-sg` | O Destroy deste monorepo falha (`os-service-check`) se eles ainda existirem |
+| Rede | Cluster `techchallenge-oficina-eks` e SG `techchallenge-oficina-nodes-sg` | Os pods do OS Service chegam ao banco `oficina_os`, na instância RDS do `DB/infra` deste monorepo, pela regra do SG dos nodes. O OS-SERVICE não cria mais RDS nem SG (ADR-030) |
+| Destroy | Tabela DynamoDB `techchallenge-oficina-os-saga-historico` | O Destroy deste monorepo falha (`os-service-check`) se ela ainda existir: o banco do OS Service fica na instância RDS daqui, e a política da tabela, no usuário IAM do `SQS/` daqui |
 
-As filas e a chave de acesso do OS Service no SSM vêm do [SQS/](../../SQS/README.md) deste monorepo, não desta pasta.
+As filas e a chave de acesso do OS Service no SSM vêm do [SQS/](../../SQS/README.md) deste monorepo, e o banco e a connection string dele no SSM (`/techchallenge-oficina/rds/os-service/*`), do [DB/](../../DB/README.md), não desta pasta.
 
 ## Contrato com o repo BILLING
 
-O [repo BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658) também não aplica nada desta pasta: usa o que a foundation e o addons criam e cria só o próprio RDS e os próprios manifests.
+O [repo BILLING](https://github.com/GuiToniello/tech-challenge-fase-4-BILLING-soat16-rm374658) também não aplica nada desta pasta: usa o que a foundation e o addons criam e cria só a própria tabela DynamoDB (com a política IAM dela) e os próprios manifests.
 
 | O que | Valor | Uso |
 |---|---|---|
 | Rota e NodePort | Prefixo `billing` e porta `30082` em `local.api_node_ports`; target group `techchallenge-oficina-billing` | O Service `billing-api` do BILLING usa `nodePort: 30082` |
 | Webhook do Mercado Pago | Rota pública `POST /billing/api/pagamentos/notificacoes` e output `billing_webhook_url` | O `_k8s-apply.yml` do BILLING monta a mesma URL, a partir do endpoint do API Gateway, e a grava no Secret do Billing |
 | Namespace e serviço | Namespace `billing`, Deployment e Service `billing-api` | APM (Single Step Instrumentation), `http_check` em `http://billing-api.billing.svc.cluster.local/health/ready` e synthetic em `GET /billing/health` |
-| Rede | Cluster `techchallenge-oficina-eks`, subnets `techchallenge-oficina-private-*` e SG `techchallenge-oficina-nodes-sg` | O `DB/infra` do BILLING cria o RDS `techchallenge-oficina-billing-postgres` e o SG `techchallenge-oficina-billing-rds-sg` nesta rede |
-| Destroy | RDS `techchallenge-oficina-billing-postgres` e SG `techchallenge-oficina-billing-rds-sg` | O Destroy deste monorepo falha (`billing-check`) se eles ainda existirem |
+| Rede | Cluster `techchallenge-oficina-eks` e SG `techchallenge-oficina-nodes-sg` | Os pods do Billing chegam ao banco `oficina_billing`, na instância RDS do `DB/infra` deste monorepo, pela regra do SG dos nodes. O BILLING não cria mais RDS nem SG (ADR-030) |
+| Destroy | Tabela DynamoDB `techchallenge-oficina-billing-pagamentos-historico` | O Destroy deste monorepo falha (`billing-check`) se ela ainda existir: o banco do Billing fica na instância RDS daqui, e a política da tabela, no usuário IAM do `SQS/` daqui |
 
-As filas e a chave de acesso do Billing no SSM também vêm do [SQS/](../../SQS/README.md) deste monorepo.
+As filas e a chave de acesso do Billing no SSM também vêm do [SQS/](../../SQS/README.md) deste monorepo, e o banco e a connection string dele no SSM (`/techchallenge-oficina/rds/billing/*`), do [DB/](../../DB/README.md).
 
 ## Contrato com o repo EXECUTION
 
-O [repo EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658) (Execução e Produção) também não aplica nada desta pasta: usa o que a foundation e o addons criam e cria só o próprio RDS e os próprios manifests.
+O [repo EXECUTION](https://github.com/GuiToniello/tech-challenge-fase-4-EXECUTION-AND-PRODUCTION-soat16-rm374658) (Execução e Produção) também não aplica nada desta pasta: usa o que a foundation e o addons criam e cria só a própria tabela DynamoDB (com a política IAM dela) e os próprios manifests.
 
 | O que | Valor | Uso |
 |---|---|---|
 | Rota e NodePort | Prefixo `execution` e porta `30083` em `local.api_node_ports`; target group `techchallenge-oficina-execution`. Rotas `ANY /execution/{proxy+}` (com o authorizer) e `GET /execution/health` (pública) | O Service `execution-api` do EXECUTION usa `nodePort: 30083` |
 | Namespace e serviço | Namespace `execution`, Deployment e Service `execution-api` | APM (Single Step Instrumentation), `http_check` em `http://execution-api.execution.svc.cluster.local/health/ready` e synthetic em `GET /execution/health` |
-| Rede | Cluster `techchallenge-oficina-eks`, subnets `techchallenge-oficina-private-*` e SG `techchallenge-oficina-nodes-sg` | O `DB/infra` do EXECUTION cria o RDS `techchallenge-oficina-execution-postgres` e o SG `techchallenge-oficina-execution-rds-sg` nesta rede |
-| Destroy | RDS `techchallenge-oficina-execution-postgres` e SG `techchallenge-oficina-execution-rds-sg` | O Destroy deste monorepo falha (`execution-check`) se eles ainda existirem |
+| Rede | Cluster `techchallenge-oficina-eks` e SG `techchallenge-oficina-nodes-sg` | Os pods do Execução e Produção chegam ao banco `oficina_execution`, na instância RDS do `DB/infra` deste monorepo, pela regra do SG dos nodes. O EXECUTION não cria mais RDS nem SG (ADR-030) |
+| Destroy | Tabela DynamoDB `techchallenge-oficina-execution-producao-historico` | O Destroy deste monorepo falha (`execution-check`) se ela ainda existir: o banco do Execução e Produção fica na instância RDS daqui, e a política da tabela, no usuário IAM do `SQS/` daqui |
 
-As filas e a chave de acesso do Execução e Produção no SSM (`/techchallenge-oficina/sqs/execution/...`, usuário IAM `techchallenge-oficina-execution-sqs`) também vêm do [SQS/](../../SQS/README.md) deste monorepo. Ele consome a fila `techchallenge-oficina-execution.fifo` e publica só na do OS Service.
+As filas e a chave de acesso do Execução e Produção no SSM (`/techchallenge-oficina/sqs/execution/...`, usuário IAM `techchallenge-oficina-execution-sqs`) também vêm do [SQS/](../../SQS/README.md) deste monorepo, e o banco e a connection string dele no SSM (`/techchallenge-oficina/rds/execution/*`), do [DB/](../../DB/README.md). Ele consome a fila `techchallenge-oficina-execution.fifo` e publica só na do OS Service.
 
 ## Contrato com o repo LAMBDA
 
@@ -210,11 +210,11 @@ Ordem no deploy, feita pelos jobs do Bootstrap (e na mesma ordem pelo Deploy):
 1. Foundation → addons (`kubernetes/infra/`).
 2. RDS e tabela DynamoDB do histórico de movimentações de estoque (`DB/infra`).
 3. Imagem da Management API no ECR (`server/`).
-4. Manifests (`kubernetes/k8s/`), com rollout restart.
+4. Job dos bancos (`DB/init`), que cria ou confere o banco e o usuário de cada um dos quatro serviços, e manifests (`kubernetes/k8s/`), com rollout restart.
 
 As filas (`SQS/infra`, com os usuários IAM e a política da tabela DynamoDB da Management) são aplicadas em paralelo, antes dos manifests. Depois, os Bootstraps dos repos OS-SERVICE e EXECUTION, nesta ordem, e o do BILLING (a qualquer momento), e por fim o Deploy do repo LAMBDA.
 
-O apply dos manifests ([_k8s-apply.yml](../../.github/workflows/_k8s-apply.yml), chamado pelo Bootstrap, pelo Deploy e pelo workflow manual [K8s Apply](../../.github/workflows/k8s-apply.yml), este com `restart-pods` padrão `true`) descobre o endpoint do RDS, monta o `kubernetes/k8s/.env` com a connection string e o `ResendSettings__ApiKey` a partir dos secrets do GitHub e com a chave do usuário IAM da Management (SQS e DynamoDB) lida do SSM, roda `kubectl apply -k kubernetes/k8s` e, se pedido, faz o `rollout restart` da API. O restart é necessário quando o Secret muda (`disableNameSuffixHash` mantém o mesmo nome) ou quando há imagem nova, já que o Deployment usa a tag `latest` com `imagePullPolicy: Always`. O Deploy aplica os manifests, com restart, em todo push na `main` que altere alguma parte (aplicação, `DB/infra`, `SQS/infra`, `kubernetes/infra` ou `kubernetes/k8s`).
+O apply dos manifests ([_k8s-apply.yml](../../.github/workflows/_k8s-apply.yml), chamado pelo Bootstrap, pelo Deploy e pelo workflow manual [K8s Apply](../../.github/workflows/k8s-apply.yml), este com `restart-pods` padrão `true`) descobre o endpoint e o usuário master do RDS, monta o `kubernetes/k8s/.env` com a connection string da Management (usuário `management`) e a chave do usuário IAM da Management (SQS e DynamoDB), lidas do SSM, e com o `ResendSettings__ApiKey`, do secret do GitHub, roda o Job dos bancos (`DB/init`, com o usuário master; o Job e o Secret dele são apagados logo depois), roda `kubectl apply -k kubernetes/k8s` e, se pedido, faz o `rollout restart` da API. O restart é necessário quando o Secret muda (`disableNameSuffixHash` mantém o mesmo nome) ou quando há imagem nova, já que o Deployment usa a tag `latest` com `imagePullPolicy: Always`. O Deploy aplica os manifests, com restart, em todo push na `main` que altere alguma parte (aplicação, `DB/infra`, `DB/init`, `SQS/infra`, `kubernetes/infra` ou `kubernetes/k8s`).
 
 O Service da Management API é `NodePort`, com porta fixa (30080) que o NLB da foundation usa como destino; o do OS Service usa a 30081, o do Billing, a 30082, e o do Execução e Produção, a 30083. Não há manifest de Ingress.
 
@@ -228,11 +228,14 @@ terraform fmt -check -recursive
 terraform validate
 ```
 
-Manifests, a partir da raiz do monorepo (o `.env` gerado só tem placeholders e não deve ser aplicado):
+Manifests e Job dos bancos, a partir da raiz do monorepo (os `.env` e o `servicos.txt` gerados só têm placeholders e não devem ser aplicados):
 
 ```powershell
 Copy-Item kubernetes\k8s\.env.example kubernetes\k8s\.env
 kubectl kustomize kubernetes/k8s
+Copy-Item DB\init\.env.example DB\init\.env
+Copy-Item DB\init\servicos.txt.example DB\init\servicos.txt
+kubectl kustomize DB/init
 ```
 
 São as mesmas verificações obrigatórias dos PRs (`validate-foundation`, `validate-addons` e `validate-k8s`). O `plan` com AWS roda no PR como informativo. O `apply` não é manual: roda pelo Bootstrap ou pelo push na `main`, primeiro na foundation e depois nos addons.
@@ -243,15 +246,15 @@ O CI não usa `terraform.tfvars`: aplica os defaults de `variables.tf` e, no add
 
 EKS (control plane cobrado por hora), os dois nodes com seus discos EBS, o NLB interno (cobrado por hora) e o API Gateway (cobrado por requisição) geram custos enquanto existem. O Datadog não tem custo durante o trial de 14 dias, sem cartão; antes do fim, defina `DD_ENABLED=false` e rode o Bootstrap, ou rode o Destroy ([DATADOG.md](DATADOG.md#4-trial-de-14-dias)).
 
-Ordem: **LAMBDA**, **OS-SERVICE**, **BILLING** e **EXECUTION** (repos separados, em qualquer ordem) → **Destroy** deste monorepo, que apaga o RDS antes da rede. Os ECRs são manuais e ficam fora do destroy. Os RDS usam as subnets privadas e os SGs deles referenciam o SG dos nodes; se algum ainda existir, o destroy da VPC falha com `DependencyViolation`.
+Ordem: **LAMBDA**, **OS-SERVICE**, **BILLING** e **EXECUTION** (repos separados, em qualquer ordem) → **Destroy** deste monorepo, que apaga o RDS (com os bancos dos quatro serviços) antes da rede. Os ECRs são manuais e ficam fora do destroy. O RDS usa as subnets privadas, e o SG dele referencia o SG dos nodes; se ele ainda existir, o destroy da VPC falha com `DependencyViolation`.
 
 Rode o workflow [Destroy](../../.github/workflows/destroy.yml) com `confirm = destroy` e aprove no Environment `destroy`. A sequência é:
 1. `lambda-check`: falha se o SG `techchallenge-oficina-lambda-sg` (repo LAMBDA) ainda existir.
-2. `os-service-check`: falha se o RDS `techchallenge-oficina-os-postgres` ou o SG `techchallenge-oficina-os-rds-sg` (repo OS-SERVICE) ainda existirem.
-3. `billing-check`: falha se o RDS `techchallenge-oficina-billing-postgres` ou o SG `techchallenge-oficina-billing-rds-sg` (repo BILLING) ainda existirem.
-4. `execution-check`: falha se o RDS `techchallenge-oficina-execution-postgres` ou o SG `techchallenge-oficina-execution-rds-sg` (repo EXECUTION) ainda existirem.
+2. `os-service-check`: falha se a tabela DynamoDB `techchallenge-oficina-os-saga-historico` (repo OS-SERVICE) ainda existir.
+3. `billing-check`: falha se a tabela DynamoDB `techchallenge-oficina-billing-pagamentos-historico` (repo BILLING) ainda existir.
+4. `execution-check`: falha se a tabela DynamoDB `techchallenge-oficina-execution-producao-historico` (repo EXECUTION) ainda existir.
 5. `gate`: aprovação manual, depois dos quatro checks.
 6. SQS (`SQS/infra`), em paralelo com o RDS: filas, usuários IAM (com as políticas inline, inclusive a da tabela DynamoDB da Management) e parâmetros do SSM.
-7. RDS e tabela DynamoDB (`DB/infra`): os dados e o histórico de movimentações de estoque são perdidos.
+7. RDS e tabela DynamoDB (`DB/infra`): os bancos dos quatro serviços, os parâmetros SSM com as senhas deles e o histórico de movimentações de estoque são perdidos.
 8. Addons: Metrics Server, Datadog Agent e recursos do Datadog.
 9. Foundation, que leva junto o API Gateway, o VPC Link e o NLB. Nenhum Load Balancer é criado pelo Kubernetes, então não há o que limpar antes. Roda mesmo se o destroy dos addons falhar (por exemplo, com chaves do Datadog revogadas), para o EKS não ficar ligado gerando custo; o run fica vermelho. Não roda se o destroy do RDS falhar ou se o dos addons for cancelado. O bucket S3 do state e os ECRs ficam fora do `destroy`.
